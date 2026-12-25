@@ -902,8 +902,8 @@ const traveler = {
   mark(x, y, r, d) { for (const [i, j] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) dot(x + i * r, y + j * r, d, "#19d69a"); },  // 제목 앞의 네 점
   head(n, name, x, y) {  // 제목판: 왼쪽 위에 붙은 판, 초록 밑줄, 가는 각진 글자
     const l = x - (x === GR && GR !== GM ? edge() : 18) + 5, t = y - 25, r = x + 58 + name.length * 11.5;
-    facet("#0f1a16", [l, t], [r, t], [r, y + 1], [r - 8, y + 9], [l, y + 9]);
-    g.strokeStyle = "#19d69a"; g.lineWidth = 1.6; g.beginPath(); g.moveTo(l, y + 9); g.lineTo(r - 8, y + 9); g.lineTo(r, y + 1); g.lineTo(r, y - 6); g.stroke();
+    facet("#0f1a16", [l, t], [r, t], [r, y - 2], [r - 8, y + 6], [l, y + 6]);
+    g.strokeStyle = "#19d69a"; g.lineWidth = 1.6; g.beginPath(); g.moveTo(l, y + 6); g.lineTo(r - 8, y + 6); g.lineTo(r, y - 2); g.lineTo(r, y - 9); g.stroke();
     text(n, x, y, 14, "#ffb52e", { face: `600 14px ${DIN}` }); this.mark(x + 26, y - 5, 3.3, 1.5); text(name, x + 36, y, 14, "#2be3a7", { face: `400 15px ${DIN}`, sp: 0.8 });
   },
   stat(label, val, x, y, max) {
@@ -933,11 +933,13 @@ const traveler = {
     const Y = y0 + h; g.fillStyle = shade(y0, Y, "#06120d", "#030705", "#05140e"); g.fillRect(x0, y0, w, h);
     const lots = [[], [], []]; for (let y = 60 + NY; y < Y; y += 15) for (let x = x0 + 8; x < x0 + w; x += 15) { const v = Math.sin(x / 130 + Math.sin(y / 95) * 1.6) * Math.cos(y / 120 - x / 420), k = Math.floor((v + 0.2) * 2.6); if (k >= 0) lots[Math.min(2, k)].push([x, y + v * 7]); }
     lots.forEach((all, k) => { g.fillStyle = ["#0b3a2a", "#0f5a41", "#168a62"][k]; for (const [x, y] of all) g.fillRect(x, y, 1.6 + k * 0.4, 1.6 + k * 0.4); });
-    [...frames(), deck()].forEach(([a, b, c, d], i) => {  // 은색 틀에 끼운 검은 화면. 글자 자리는 그대로 두고 틀의 윗변만 올린다
+    const all = [...frames(), deck()], low = Math.max(...all.map(f => f[3]));
+    all.forEach(([a, b, c, z], i) => {  // 은색 틀에 끼운 검은 화면. 글자 자리는 그대로 두고 틀의 윗변을 올리고, 맨 아래 칸은 밑변도 내려 글자가 쏠려 보이지 않게 한다
+      const d = low - z < 12 ? low + 4 : z;
       const up = i === 6 ? b - 4 : b - (i === 1 && NY ? 5 : 9);
       plate(a, up, c, d, [11, 11, 11, 11], 1); g.fillStyle = shade(up, d, "#f3f5f4", "#c3cac7", "#dfe4e2", "#9aa39f"); g.fill(); g.strokeStyle = "#020403"; g.lineWidth = 1.5; g.stroke();
       for (const [x, y, m, n] of [[c, up, -1, 1], [a, d, 1, -1]]) facet("#19d69a", [x + m * 13, y + n * 1.2], [x + m * 22, y + n * 1.2], [x + m * 19, y + n * 4.2], [x + m * 13, y + n * 4.2]);  // 틀에 박힌 초록 조각
-      plate(a + 5, up + 4, c - 5, d - 5, [9, 9, 9, 9], 1); g.fillStyle = shade(up, d, "#0a110e", "#040706", "#06130e"); g.fill(); g.strokeStyle = "#0d3427"; g.lineWidth = 1.2; g.stroke();
+      plate(a + 5, up + 4, c - 5, d - 4, [9, 9, 9, 9], 1); g.fillStyle = shade(up, d, "#0a110e", "#040706", "#06130e"); g.fill(); g.strokeStyle = "#0d3427"; g.lineWidth = 1.2; g.stroke();
     });
   },
 };
@@ -1049,11 +1051,9 @@ function glow(r, a, z, c, w, alpha) {
   for (const [more, v] of HALO) ringArc(r, a, z, c, w + more, v * GLOW * alpha, "round");
   g.globalAlpha = alpha;
 }
-function drawPulse(beat) {  // 박마다 커버에서 퍼지는 고리. 첫 박은 박자 원 밖으로도 퍼진다
+function drawPulse(beat) {  // 박마다 커버에서 박자 원까지 퍼지는 고리
   const f = beat % 1, left = 1 - f, out = 1 - left * left, w = 1 + 4 * left;
-  const pulse = (r, c, v) => { glow(r, 0, 7, C.pink, w, 0.6 * left * lines); ringArc(r, 0, 7, c, w, v * left * lines); };
-  pulse(132 + out * 104, C.pink, 0.5);
-  if (Math.floor(beat) % 4 === 0) pulse(236 + out * 36, C.dark ? "#ffffff" : C.pink, 0.6);
+  glow(132 + out * 104, 0, 7, C.pink, w, 0.6 * left * lines); ringArc(132 + out * 104, 0, 7, C.pink, w, 0.5 * left * lines);
 }
 const beatInk = () => ({ ink: K?.ink ?? C.pink, halo: K?.halo ?? C.pink });  // 박자 선과 그 둘레의 빛
 function drawTail(beat) {  // 박자 선. 지난 자리는 옅고 끝으로 갈수록 밝고 굵어진다
@@ -2093,7 +2093,7 @@ const MENUS = {
   Help: () => [["Controls and shortcuts", "", () => openPrefs("keys")], ["About", "", () => about("Playlists and analysis results are stored in the library folder next to the program.\n\nBeats and keys are estimates.\nFont: DejaVu Sans Mono")]],
 };
 function about(text) {
-  ask("Toneko 1.3", text);
+  ask("Toneko 1.3.1", text);
   const logo = new Image(44, 44);
   logo.src = "icon.svg"; logo.alt = ""; logo.style.cssText = "vertical-align:middle;margin-right:14px";
   $("ask").querySelector("h2").prepend(logo);
