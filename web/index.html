@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Toneko</title>
+<link rel="icon" href="icon.svg">
+<style>
+@font-face { font-family: "DJV"; src: url(DejaVuSansMono.ttf); }
+@font-face { font-family: "DJV"; src: url(DejaVuSansMono-Bold.ttf); font-weight: 700; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; color: var(--ink); font: 14px "DJV", "Malgun Gothic", monospace; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+[hidden] { display: none !important; }
+.menu { position: fixed; z-index: 5; min-width: 230px; max-height: 92vh; overflow: auto; padding: 5px; background: var(--bg); border: 1.5px solid var(--line); border-radius: 7px; box-shadow: 0 6px 20px #0003; }
+.menu button { display: flex; width: 100%; padding: 7px 10px 7px 6px; gap: 6px; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.menu button:hover, .menu button:focus, .menu button.open { background: var(--fill); color: var(--on); outline: none; }
+.menu button:disabled { background: none; color: var(--gray); opacity: .55; cursor: default; }
+.menu i { font-style: normal; width: 14px; text-align: center; } .menu span { flex: 1; margin-right: 18px; } .menu kbd { font: inherit; opacity: .6; }
+.menu hr { border: 0; border-top: 1px solid var(--faint); margin: 5px 4px; }
+#bar { position: fixed; z-index: 4; display: flex; gap: .3em; }
+#bar button { border: 0; border-radius: 4px; background: none; color: var(--ink); font: inherit; letter-spacing: .04em; padding: .35em .6em; cursor: pointer; }
+#bar button:hover, #bar button:focus-visible, #bar button[aria-expanded=true] { background: var(--node); outline: none; }
+#search { position: fixed; z-index: 2; box-sizing: border-box; border: 0; background: none; color: var(--ink); font-family: inherit; outline: none; }
+#search::placeholder { color: var(--gray); }
+dialog { background: var(--bg); color: var(--ink); border: 1.5px solid var(--line); border-radius: 10px; padding: 0; font-size: 13px; }
+dialog::backdrop { background: #0006; }
+dialog h2 { margin: 0; padding: 18px 22px 12px; font-size: 14px; letter-spacing: .08em; color: var(--mark); }
+dialog footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 22px 18px; }
+dialog button, dialog select, dialog input[type=text] { font: inherit; color: inherit; background: var(--bg); border: 1.5px solid var(--line); border-radius: 5px; padding: 6px 12px; }
+dialog button { cursor: pointer; } dialog button:hover { background: var(--node); } dialog button.main { background: var(--fill); border-color: var(--fill); color: var(--on); }
+dialog :focus-visible { outline: 2px solid var(--sd); outline-offset: 1px; }
+#ask p { margin: 0; padding: 0 22px; line-height: 1.7; white-space: pre-line; max-width: 440px; } #ask a { color: var(--mark); } #ask input { margin: 10px 22px 0; width: 340px; }
+#prefs { width: 720px; max-width: 94vw; height: 520px; max-height: 90vh; }
+#prefs[open] { display: flex; flex-direction: column; }
+#prefs .body { flex: 1; min-height: 0; display: flex; border-top: 1.5px solid var(--faint); border-bottom: 1.5px solid var(--faint); }
+#tabs { width: 130px; padding: 12px 8px; border-right: 1.5px solid var(--faint); } #tabs button { display: block; width: 100%; border: 0; text-align: left; margin-bottom: 3px; } #tabs button.on { background: var(--fill); color: var(--on); }
+#page { flex: 1; overflow: auto; padding: 6px 22px; }
+#page label, #page .key { display: flex; align-items: center; gap: 16px; padding: 11px 0; border-bottom: 1px solid var(--faint); } #page label > span, #page .key > span { flex: 1; line-height: 1.5; }
+#page small { display: block; color: var(--gray); font-size: 11.5px; } #page select { width: 250px; } #page .key { padding: 5px 0; } #page .key button { width: 170px; } #page .key button.wait { border-color: var(--pink); color: var(--mark); }
+#page input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--pink); }
+#c { outline: none; opacity: 0; }
+#splash { position: fixed; inset: 0; z-index: 9; background: var(--bg); transition: opacity .6s ease-in-out; } #splash.out { opacity: 0; pointer-events: none; } #splash canvas { inset: auto; width: auto; height: auto; }
+#tip { position: fixed; z-index: 3; max-width: 290px; padding: 9px 12px; background: var(--bg); border: 1.5px solid var(--line); border-radius: 7px; box-shadow: 0 6px 20px #0003; font-size: 12px; line-height: 1.5; pointer-events: none; animation: tip .12s ease-out; }
+#tip b { display: flex; justify-content: space-between; gap: 18px; font-size: 13px; } #tip kbd { font: inherit; font-weight: 400; color: var(--mark); } #tip p { margin: 3px 0 0; opacity: .75; }
+#drag { position: fixed; z-index: 6; max-width: 280px; padding: 7px 11px; background: var(--bg); border: 1.5px solid var(--pink); border-radius: 7px; box-shadow: 0 6px 20px #0003; font-size: 12px; pointer-events: none; }
+#drag b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #drag p { margin: 2px 0 0; font-size: 11px; opacity: .75; }
+@keyframes tip { from { opacity: 0; transform: translateY(4px); } }
+#drop { position: fixed; inset: 16px; display: grid; place-items: center; border: 3px dashed var(--pink); border-radius: 12px; background: color-mix(in srgb, var(--bg) 88%, transparent); font-size: 20px; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="Music player. Up and down arrows select a track, Enter plays, Space pauses, left and right arrows seek 5 seconds, plus and minus change volume, Control O opens files, Delete removes from the list"></canvas>
+<div id="splash"><canvas></canvas></div>
+<div id="drop" hidden>Drop music files or folders</div>
+<div id="tip" role="tooltip" hidden></div>
+<div id="drag" hidden><b></b><p></p></div>
+<nav id="bar" aria-label="Menu"></nav>
+<input id="search" type="text" placeholder="Search title, artist, album" aria-label="Search playlist" autocomplete="off" spellcheck="false">
+<dialog id="ask"><form method="dialog"><h2></h2><p></p><input type="text"><footer><button value="">Cancel</button><button class="main" value="ok">OK</button></footer></form></dialog>
+<dialog id="prefs"><h2>Settings</h2><div class="body"><div id="tabs"></div><div id="page"></div></div><footer><button id="reset">Reset</button><button class="main" id="close">Close</button></footer></dialog>
+<script src="app.js"></script>
+</body>
+</html>
