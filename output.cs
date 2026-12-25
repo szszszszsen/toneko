@@ -8,7 +8,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using Microsoft.Win32;
 
-namespace Toneko {
+namespace TonekoNative {
 
 public abstract class Output {
     public int Rate;                 // 장치가 도는 샘플레이트

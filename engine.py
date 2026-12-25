@@ -24,9 +24,9 @@ def native():
     global native
     import clr
     clr.AddReference(str(HERE / "output.dll"))
-    import Toneko
-    native = lambda: Toneko
-    return Toneko
+    import TonekoNative  # Toneko라고 하면 build.ps1이 만든 Toneko 폴더를 대신 읽을 수 있다
+    native = lambda: TonekoNative
+    return TonekoNative
 
 
 def said(e):

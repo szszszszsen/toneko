@@ -5,7 +5,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Foundation;
 using Windows.Media;
 
-namespace Toneko {
+namespace TonekoNative {
 [ComImport, Guid("DDB0472D-C911-4A1F-86D9-DC3D71A95F5A"), InterfaceType(ComInterfaceType.InterfaceIsIInspectable)]
 interface IControlsOf { [return: MarshalAs(UnmanagedType.IInspectable)] object GetForWindow(IntPtr window, ref Guid iid); }
 
