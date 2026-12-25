@@ -295,7 +295,7 @@ async function show(id, back) {
   const { signal } = loadStop = new AbortController(), ask = body => post("/api/prepare", { id, ...body }, signal).catch(e => { if (live()) throw e; return { cancelled: true }; });
   if (songId && songId !== id && back !== true) { history.push(songId); if (history.length > 200) history.shift(); }
   const turned = !songId ? 0 : back === true ? -1 : 1;  // 커버가 도는 방향. 켤 때는 돌지 않는다
-  D = { ...EMPTY, dur: lib.get(id)?.dur ?? 0 }; songId = id; spec = null; bars.fill(0); peaks.fill(0); wake();
+  D = { ...EMPTY, dur: lib.get(id)?.dur ?? 0 }; songId = id; spec = null; bars.fill(0); peaks.fill(0); wake(); syncTitle();
   played.add(id); planned = null; plan();
   loadLevels(id, signal); loadCover(id, turned, signal);
   if (S.follow && view === playing && songs.some(v => v.id === id)) select(id);
