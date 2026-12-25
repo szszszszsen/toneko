@@ -26,6 +26,7 @@ cffi, bottle, proxy_tools      MIT                             https://pypi.org
 Microsoft WebView2 SDK         BSD-style (Microsoft)           https://www.nuget.org/packages/Microsoft.Web.WebView2
 PyInstaller bootloader         GPL-2.0 with exception          https://github.com/pyinstaller/pyinstaller
 DejaVu Sans Mono               DejaVu Fonts License            web/LICENSE_DEJAVU
+Lato                           SIL Open Font License 1.1       web/LICENSE_LATO
 
 The FFmpeg, x264 and x265 libraries are unmodified copies from the PyAV package on PyPI.
 Their sources and the build scripts used for them: https://github.com/PyAV-Org/pyav-ffmpeg

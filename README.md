@@ -24,7 +24,7 @@ Requirements: 64-bit Windows 10 or later, about 400 MB of free space, and [WebVi
 - **Spectrogram:** with bar numbers, and the note name of the loudest bass.
 - **Beat:** tempo, first beat of the bar and key are detected automatically. Correct them by hand when they are wrong; corrections are kept per track.
 - **Playlists:** as many as you like. Drag to reorder, or drag out of the window to copy the original files.
-- **Themes:** ten of them. The layout adapts to the shape of the window.
+- **Themes:** ten Basic themes, plus six Special ones. The layout adapts to the shape of the window.
 
 Tempo and key are estimates and can be wrong.
 
@@ -52,7 +52,7 @@ Tempo and key are estimates and can be wrong.
 | F11 / Alt+A | Full screen / always on top |
 | Ctrl+P | Settings |
 
-Shortcuts can be changed in **File > Settings > Shortcuts**.
+Shortcuts can be changed in **Settings > Shortcuts**.
 
 Your music files are never copied into the library or changed; Toneko only remembers where they are. Playlists, analysis results and settings are kept in `%LOCALAPPDATA%\Programs\Toneko`.
 

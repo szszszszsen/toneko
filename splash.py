@@ -5,7 +5,10 @@ import math
 COLORS = {"pink": ("#F6EEF4", "#231C28", "#FF3C92"), "coral": ("#FFFFFF", "#2B2422", "#FF8559"), "teal": ("#1A1A1A", "#D6D6D6", "#00A0B0"),
           "rust": ("#FAFAF7", "#4A3530", "#C44E28"), "mint": ("#000000", "#DEEAE8", "#78D9CE"), "foobar": ("#101214", "#E2E6EA", "#51A5D5"),
           "crimson": ("#1C162E", "#F0E4E6", "#DC3A52"), "bayleef": ("#FDF6DA", "#2F3320", "#6A9C48"), "fl": ("#2F3E47", "#E6ECEE", "#F0A860"),
-          "live": ("#C2C2CB", "#16161C", "#00857D")}
+          "live": ("#C2C2CB", "#16161C", "#00857D"), "arcade": ("#0A0D10", "#EEF3F5", "#2FC8FF"),
+          "respect": ("#0B0A0B", "#F5F4F4", "#FFB02E"), "muse": ("#F7F7F7", "#141213", "#C8061A"),
+          "evolve": ("#0D1015", "#F8F3F4", "#FF2F55"), "endless": ("#FFFFFF", "#0D2A25", "#EC2F66"),
+          "traveler": ("#040907", "#F4F7F5", "#19D69A")}
 
 
 def colors(theme):
