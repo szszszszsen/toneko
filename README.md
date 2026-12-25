@@ -1,4 +1,4 @@
-# Toneko
+# Toneko, a Kawaii Music Player
 
 A Windows music player that shows the beat, key, loudness and spectrogram of what you are playing, on one screen.
 
