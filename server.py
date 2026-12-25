@@ -1,0 +1,681 @@
+"""로컬 전용 서버. 재생목록(원본 경로 + 태그)을 관리하고, 재생할 곡만 분석한다.
+
+library/playlist.json      재생목록들
+settings.json              설정
+library/beats.json         사용자가 고친 박자. 곡 id -> [첫 박 위치, 템포 배율] (beats.refit)
+library/<id>/data.json     분석 결과, spec.bin 스펙트로그램
+library/<id>/cover.jpg     곡 커버(그림이 없는 곡은 빈 파일)
+library/<id>/audio.wav     1.1까지 쓰던 재생용 파일. 원본이 없어진 곡의 것만 남아 있다
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import threading
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+import engine
+import worker
+from data_version import DATA_VERSION
+
+# exe로 묶이면 화면 파일은 내부 폴더에, 분석한 곡은 exe 옆 library 폴더에 둔다
+HOME = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+WEB, LIB = Path(__file__).resolve().parent / "web", HOME / "library"
+PORT = int(os.environ.get("TONEKO_PORT", 8765))  # 환경 변수는 시험용
+URL = f"http://127.0.0.1:{PORT}/"
+HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+AUDIO = {".mp3", ".wav", ".flac", ".ogg", ".oga", ".opus", ".m4a", ".m4b", ".aac", ".aif", ".aiff", ".wma", ".ape", ".wv", ".tta", ".mp2", ".mka"}
+COVERS = [n + e for n in ("cover", "folder", "front") for e in (".jpg", ".jpeg", ".png")]
+LISTS = {".m3u", ".m3u8"}
+ID = re.compile(r"^[0-9a-f]{16}$")
+
+on_focus = on_fullscreen = on_quit = on_ready = lambda: None  # 프로그램 창이 있으면 app.py가 채운다
+on_open = lambda kind: []
+on_save = lambda name: None
+on_settings = on_title = lambda value: None
+on_drop = lambda count: []
+on_drag = lambda paths: False
+
+lock = threading.RLock()
+news = threading.Condition(lock)  # 화면이 1초마다 되묻지 않고, 바뀐 것이 생기면 바로 답을 받게 한다
+tick = 0
+entries = {}  # id -> 곡 정보. 이번 실행에서 목록에서 뺀 곡도 남겨 두어 실행 취소가 된다
+lists = []    # [{id, name, ids}]
+settings = {}
+fixes = {}    # id -> [첫 박 위치, 템포 배율]
+rev = 1
+jobs = {}     # id -> {pct, msg, playable, dur, error}
+scan = {"seq": 0, "busy": False, "found": 0, "done": 0}
+latest = None
+closing = False  # 창이 닫히는 중
+player = None    # 재생 엔진 (engine.py)
+analyze_pool = ThreadPoolExecutor(2)  # 지금 고른 곡이 다음 곡 미리 분석에 막히지 않게 둘
+scan_pool = ThreadPoolExecutor(1)
+
+
+def touch():
+    """작업, 목록, 검사 상태가 바뀌었음을 기다리는 화면에 알린다."""
+    global tick
+    with news:
+        tick += 1
+        news.notify_all()
+
+
+def write(f, text):
+    """다 쓴 뒤에 바꿔치기한다. 도중에 전원이 꺼지거나 여럿이 한꺼번에 저장해도 파일이 반만 남지 않는다"""
+    with write_lock:
+        tmp = f.with_suffix(".tmp")
+        with open(tmp, "w", encoding="utf-8") as h:
+            h.write(text)
+            h.flush()
+            os.fsync(h.fileno())
+        tmp.replace(f)
+
+
+# ---------- 재생목록 ----------
+def save(changed=True):
+    """changed=False: 화면이 다시 받을 필요가 없는 변경(음량 측정값 등)"""
+    global rev
+    with lock:
+        rev += changed
+        LIB.mkdir(exist_ok=True)
+        used = {i for l in lists for i in l["ids"]}
+        write(LIB / "playlist.json", json.dumps(dict(lists=lists, songs=[s for i, s in entries.items() if i in used]), ensure_ascii=False))
+        touch()
+
+
+def new_list(name=None, ids=()):
+    names = {l["name"] for l in lists}
+    base = (name or "").strip()[:60] or "Playlist"
+    name = next(n for k in range(1, 10000) if (n := base if k == 1 else f"{base} {k}") not in names)
+    lists.append(dict(id=os.urandom(4).hex(), name=name, ids=list(ids)))
+    return lists[-1]
+
+
+def get_list(lid):
+    return next((l for l in lists if l["id"] == lid), lists[0])
+
+
+def load_playlist():
+    f, spare = LIB / "playlist.json", LIB / "playlist.bak"
+    if f.exists():
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+            shutil.copyfile(f, spare)
+        except ValueError:  # 파일이 깨졌다. 지난번에 켰을 때의 목록으로 되돌린다
+            traceback.print_exc()
+            data = json.loads(spare.read_text(encoding="utf-8")) if spare.exists() else dict(songs=[], lists=[])
+        if isinstance(data, list):  # 재생목록이 하나뿐이던 버전
+            data = dict(songs=data, lists=[])
+    else:  # 첫 버전: 곡마다 meta.json
+        items = [dict(json.loads(m.read_text(encoding="utf-8")), id=m.parent.name) for m in LIB.glob("*/meta.json")]
+        data = dict(songs=sorted(items, key=lambda s: s.get("added", 0)), lists=[])
+    entries.update((s["id"], s) for s in data["songs"])
+    lists[:] = data["lists"]
+    if not lists:
+        new_list("Default", entries)
+    for d in LIB.glob("*"):  # 지난번에 목록에서 뺀 곡의 분석 결과 정리
+        if d.is_dir() and ID.match(d.name) and d.name not in entries:
+            shutil.rmtree(d, ignore_errors=True)
+    for f in LIB.glob("*/audio.wav"):  # 이제 쓰지 않는 임시 재생 파일. 원본이 없어진 곡은 이것으로만 들을 수 있어 남긴다
+        if Path(entries.get(f.parent.name, {}).get("path") or "-").is_file():
+            try:
+                f.unlink()
+            except OSError:
+                pass
+
+
+def load_fixes():
+    try:
+        fixes.update(json.loads((LIB / "beats.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        pass
+
+
+def load_settings():
+    try:
+        settings.update(json.loads((HOME / "settings.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        pass
+
+
+natural = lambda s: [(0, int(p), "") if p.isdigit() else (1, 0, p.casefold()) for p in re.split(r"(\d+)", s) if p]
+
+
+def read_m3u(f):
+    raw = f.read_bytes()
+    for enc in ("utf-8-sig", "cp949", "latin-1"):
+        try:
+            text = raw.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    lines = [x.strip() for x in text.splitlines()]
+    return [p for x in lines if x and x[0] != "#" and "://" not in x and (p := (f.parent / x)).is_file()]
+
+
+def groups(paths):
+    """(파일 목록, 정렬 여부)를 폴더 단위로 내놓는다. 폴더는 하위 폴더까지 이름순."""
+    loose = []
+    for p in map(Path, paths):
+        if p.is_dir():
+            for root, dirs, files in os.walk(p):
+                dirs.sort(key=natural)
+                found = [Path(root, f) for f in files if Path(f).suffix.lower() in AUDIO and not f.startswith("._")]
+                if found:
+                    yield found, True
+        elif p.suffix.lower() in LISTS:
+            yield read_m3u(p), False
+        elif p.is_file():
+            loose.append(p)
+    if loose:
+        yield loose, True
+
+
+def track_key(s):
+    n = re.match(r"\d+", s.get("track", ""))
+    d = re.match(r"\d+", s.get("disc", ""))
+    return (int(d[0]) if d else 1, int(n[0]) if n else 0)
+
+
+def read_entry(p):
+    try:
+        st = p.stat()
+        sid = hashlib.sha256(f"{os.path.normcase(p.resolve())}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:16]
+        return entries.get(sid) or dict(worker.ask("probe", src=str(p)), id=sid, path=str(p.resolve()))
+    except Exception:
+        return None  # 손상됐거나 소리가 없는 파일
+
+
+def run_scan(paths, at, play, lid, replace):
+    seq, first, added, dup, failed = scan["seq"] + 1, None, 0, 0, 0
+    scan.update(busy=True, found=0, done=0, error=None)
+    try:
+        todo = list(groups(paths))
+        scan["found"] = sum(len(g) for g, _ in todo)
+        with ThreadPoolExecutor(6) as ex:
+            for files, tidy in todo:
+                files = sorted(files, key=lambda p: natural(p.name)) if tidy else files
+                got = []
+                for s in ex.map(read_entry, files):
+                    scan["done"] += 1
+                    touch()
+                    if s:
+                        got.append(s)
+                    else:
+                        failed += 1
+                # 한 앨범이면 트랙 번호순, 아니면 파일 이름순
+                albums = {s.get("album") for s in got}
+                if tidy and len(albums) == 1 and "" not in albums and all(track_key(s)[1] for s in got):
+                    got.sort(key=track_key)
+                with lock:
+                    target = get_list(lid)
+                    order = target["ids"]
+                    if replace and got:
+                        order.clear()
+                        at, replace = None, False
+                    have, new = set(order), []
+                    for s in got:
+                        first = first or s["id"]
+                        if s["id"] in have:
+                            dup += 1
+                        else:
+                            have.add(s["id"])
+                            entries[s["id"]] = s
+                            new.append(s["id"])
+                    at = len(order) if at is None else min(at, len(order))
+                    order[at:at] = new
+                    at += len(new)
+                    added += len(new)
+                    if new:
+                        save()
+    except Exception as e:
+        traceback.print_exc()
+        scan["error"] = str(e)
+    scan.update(busy=False, seq=seq, first=first, play=play, list=get_list(lid)["id"], added=added, dup=dup, failed=failed)
+    touch()
+    warm_up()
+
+
+# ---------- 재생 ----------
+def sound_of(sid):
+    for f in (Path(entries.get(sid, {}).get("path") or "-"), LIB / str(sid) / "audio.wav"):
+        if f.is_file():
+            return f
+    raise FileNotFoundError(f"Original file not found: {entries.get(sid, {}).get('path', '')}")
+
+
+def gain_of(sid):
+    """곡 사이 음량 맞추기: 목표 음량까지 올리거나 내리되, 최고점이 0dB를 넘지 않는 만큼만 올린다"""
+    s, norm = entries.get(sid, {}), settings.get("norm", "off")
+    if norm == "off" or s.get("lufs") is None or s["lufs"] <= -70:
+        return 1
+    return 10 ** (min(float(norm) - s["lufs"], max(0, -s["peak"])) / 20)
+
+
+def control(body):
+    op = body.get("op")
+    try:
+        if op == "open":
+            player.play(body.get("id"), float(body.get("pos") or 0), bool(body.get("play")))
+        elif op == "seek":
+            player.seek(float(body.get("pos") or 0))
+        elif op == "volume":
+            player.set_volume(float(body.get("value") or 0))
+        elif op == "follow":
+            player.follow(body.get("id"))
+        elif op in ("resume", "pause"):
+            getattr(player, op)()
+    except OSError as e:
+        return dict(player.view(), failed=str(e))
+    return player.view()
+
+
+# ---------- 분석 ----------
+def made_with(d):
+    """data.json을 만들 때 쓴 박자 보정. 옛 분석 방식의 결과면 None"""
+    try:
+        with open(d / "data.json", encoding="utf-8") as f:
+            m = re.match(r'\{"version":(\d+)(?:,"fix":\[([\d.]+),(-?\d+)\])?', f.read(80))
+    except OSError:
+        return None
+    return [float(m[2] or 0), int(m[3] or 0)] if m and int(m[1]) >= DATA_VERSION else None
+
+
+def correct(sid, op):
+    """박자를 한 단계 고쳐 저장하고 새 박 시각을 돌려준다. 나머지 결과는 다음 prepare 때 다시 만든다."""
+    with lock:
+        d, s = LIB / str(sid), entries.get(sid)
+        if not s or made_with(d) is None:
+            return dict(error="This track has not been analyzed yet.")
+        if not Path(s.get("path") or "-").is_file():
+            return dict(error="Original file not found.")
+        from beats import refit
+        data = json.loads((d / "data.json").read_text(encoding="utf-8"))
+        auto = data.get("auto") or dict(beats=data["beats"], bpm=data["bpm"])  # 보정 기능이 없던 때의 결과는 그 자체가 자동값
+        first, power = fixes.get(sid, [0, 0])
+        move = {"later": 1, "earlier": -1, "later16": 0.25, "earlier16": -0.25}.get(op)  # 몇 박 옮길지. 16은 1/16마디
+        if move:
+            first = (first + move * 2.0 ** -power) % 16  # 가장 느린 배율의 한 마디가 16박
+        elif op in ("half", "double"):
+            power += 1 if op == "double" else -1
+        elif op == "reset":
+            first = power = 0
+        else:
+            return dict(error="bad request")
+        if abs(power) > 2:
+            return dict(error="Tempo can't be changed any further.")
+        if power == 0 and first % 4 == 0:
+            first = 0
+        beats = refit(auto["beats"], data["dur"], (first, power))
+        if len(beats) < 9:
+            return dict(error="This track is too short for that tempo.")
+        fixes[sid] = [float(first), power]
+        if fixes[sid] == [0, 0]:
+            del fixes[sid]
+        write(LIB / "beats.json", json.dumps(fixes))
+        return dict(fix=[float(first), power], beats=[round(float(b), 4) for b in beats], bpm=round(auto["bpm"] * 2.0 ** power, 2))
+
+
+def is_current(d):
+    """분석 결과가 있고, 지금 분석 방식으로 만든 것인지. 원본이 없어진 곡은 옛 결과라도 쓴다."""
+    if not ((d / "data.json").exists() and (d / "spec.bin").exists()):
+        return False
+    return made_with(d) == fixes.get(d.name, [0, 0]) or not Path(entries.get(d.name, {}).get("path") or "-").is_file()
+
+
+def prepare(sid, start, background):
+    global latest
+    with lock:
+        s = entries.get(sid)
+        if not s:
+            return dict(error="This track is not in the list.")
+        if start and not background:
+            latest = sid
+        job = jobs.get(sid)
+        if job and not (start and job.get("error")):
+            if start and not background:
+                job["bg"] = False
+            return job
+        d = LIB / sid
+        if is_current(d):
+            if "lufs" not in s:  # 음량을 따로 적어 두지 않던 버전에서 분석한 곡
+                m = json.loads((d / "data.json").read_text(encoding="utf-8"))["lufs"]
+                s.update(lufs=m["i"], peak=m["peak"])
+            return dict(ready=True, dur=s["dur"], lufs=s["lufs"], peak=s["peak"])
+        if not start:
+            return dict(cancelled=True)
+        jobs[sid] = job = dict(pct=0, msg="Waiting", bg=background)
+        touch()
+        analyze_pool.submit(run_job, sid)
+        return job
+
+
+def wait_for(sid, want):
+    """작업이 want("playable" 또는 "ready")에 이르거나 끝날 때까지 최대 10초 기다린다."""
+    with news:
+        news.wait_for(lambda: not (j := jobs.get(sid)) or j.get("error") or want == "playable" and j.get("playable"), 10)
+    return prepare(sid, False, False)
+
+
+def run_job(sid):
+    job, s, d = jobs[sid], entries[sid], LIB / sid
+    if not job["bg"] and latest != sid:  # 기다리는 사이 다른 곡을 골랐다
+        jobs.pop(sid, None)
+        touch()
+        return
+    try:
+        src = Path(s.get("path", ""))
+        if not s.get("path") or not src.is_file():
+            raise FileNotFoundError(f"Original file not found: {src}")
+
+        def on(news):  # 진행률, 또는 이제 스펙트로그램을 보여 줄 수 있다는 소식
+            info = news.get("playable")
+            if info:
+                with lock:
+                    longer = abs(s["dur"] - info["dur"]) > 0.5
+                    s.update(info)
+                    save(longer)
+                job.update(info, playable=True)
+            else:
+                job.update(pct=news["pct"], msg=news["msg"])
+            touch()
+
+        keep = made_with(d) is not None  # 박자 보정만 바뀌었으면 스펙트로그램은 그대로 쓴다
+        if keep and (d / "spec.bin").exists() and "lufs" in s:
+            job.update(dur=s["dur"], lufs=s["lufs"], peak=s["peak"], playable=True)
+            touch()
+        if not is_current(d):
+            worker.ask("analyze", on, bg=job["bg"], src=str(src), to=str(d), title=s["title"], fix=fixes.get(sid, (0, 0)), keep=keep)
+        jobs.pop(sid, None)
+    except Exception as e:
+        traceback.print_exc()
+        job.update(error=str(e) or type(e).__name__)
+    touch()
+
+
+def levels_file(sid):
+    """0.02초마다의 true peak과 평균 제곱. 처음 물을 때 원본에서 재어 둔다"""
+    f, src = LIB / sid / "levels.bin", Path(entries.get(sid, {}).get("path") or "-")
+    with levels_lock:
+        src = src if src.is_file() else f.parent / "audio.wav"
+        if not f.exists() and src.is_file() and player.view().get("id") == sid:  # 기다리는 사이 다른 곡으로 넘어갔으면 재지 않는다
+            try:
+                f.parent.mkdir(parents=True, exist_ok=True)  # 처음 듣는 곡은 분석이 폴더를 만들기 전에 물어 온다
+                tmp = f.with_suffix(".tmp")
+                worker.ask("levels", src=str(src), to=str(tmp))
+                tmp.replace(f)
+            except Exception:
+                traceback.print_exc()
+    return f
+
+
+def cover_file(sid):
+    """곡 커버. 처음 물을 때 만들어 둔다. 빈 파일은 곡 안에 그림이 없다는 뜻이라, 그때는 같은 폴더에 그림이 생겼는지만 본다"""
+    f, src = LIB / sid / "cover.jpg", Path(entries.get(sid, {}).get("path") or "-")
+    with cover_lock:
+        if src.is_file() and not (f.exists() and f.stat().st_size):
+            art = next((str(p) for n in COVERS if (p := src.with_name(n)).is_file()), None)
+            if art or not f.exists():
+                try:
+                    f.parent.mkdir(parents=True, exist_ok=True)
+                    worker.ask("cover", src=str(src), art=art, to=str(f))
+                except Exception:
+                    traceback.print_exc()
+    return f
+
+
+levels_lock, cover_lock, write_lock = threading.Lock(), threading.Lock(), threading.Lock()
+
+
+class Handler(SimpleHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".ttf": "font/ttf"}
+
+    def log_message(self, *a):
+        pass
+
+    def handle(self):
+        try:
+            super().handle()
+        except ConnectionError:  # 답을 기다리던 화면이 요청을 끊거나 창이 닫힌 것은 정상
+            pass
+
+    def reply(self, obj, code=200):
+        body = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def allowed(self):
+        """다른 웹사이트가 이 서버를 몰래 호출하지 못하게 막는다."""
+        origin = self.headers.get("Origin")
+        ok = self.headers.get("Host") in HOSTS and (not origin or urlparse(origin).netloc in HOSTS)
+        if not ok:
+            self.close_connection = True
+            self.reply(dict(error="forbidden"), 403)
+        return ok
+
+    def do_GET(self):
+        if not self.allowed():
+            return
+        url = urlparse(self.path)
+        path = unquote(url.path)
+        if path == "/api/state":  # 목록은 바뀌었을 때만 보낸다
+            query = parse_qs(url.query)
+            seen = query.get("rev", ["0"])[0]
+            with news:
+                if "tick" in query:
+                    news.wait_for(lambda: str(tick) != query["tick"][0], 25)
+                out = dict(rev=rev, tick=tick, jobs={k: dict(v) for k, v in jobs.items()}, scan=dict(scan))
+                if seen != str(rev):
+                    used = {i for l in lists for i in l["ids"]}
+                    out.update(lists=lists, songs=[s for i, s in entries.items() if i in used])
+                return self.reply(out)
+        if path == "/api/player":  # 재생 상태. 바뀌거나, 재생 중이면 1초가 지나면 답한다
+            return self.reply(player.wait(int(parse_qs(url.query).get("seq", ["-1"])[0]), 1))
+        if path == "/api/wave":  # 미터가 쓸 소리. 앞 8바이트는 샘플레이트와 첫 표본의 번호
+            query = parse_qs(url.query)
+            rate, at, data = player.wave(int(query["key"][0]), int(query["from"][0]))
+            return self.send_bytes(struct.pack("<ii", rate, at) + data)
+        if path == "/api/devices":
+            return self.reply(worker.ask("devices"))
+        if path == "/api/settings":
+            return self.reply(settings)
+        m = re.match(r"^/library/([0-9a-f]{16})/(data\.json|spec\.bin)$", path)
+        if m:
+            return self.send_media(LIB / m[1] / m[2])
+        m = re.match(r"^/library/([0-9a-f]{16})/levels\.bin$", path)
+        if m:
+            return self.send_media(levels_file(m[1]))
+        m = re.match(r"^/library/([0-9a-f]{16})/cover\.jpg$", path)
+        if m:
+            f = cover_file(m[1])
+            if f.is_file() and f.stat().st_size:
+                return self.send_media(f)
+            self.send_response(204)  # 커버가 없는 곡
+            return self.end_headers()
+        name = "index.html" if path == "/" else path.lstrip("/")
+        if "/" in name or "\\" in name or ":" in name or not (WEB / name).is_file():
+            return self.send_error(404)
+        self.send_media(WEB / name)
+
+    def send_bytes(self, body):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_media(self, f):
+        if not f.is_file():
+            return self.send_error(404)
+        size = f.stat().st_size
+        a, z, code = 0, size - 1, 200
+        m = re.match(r"^bytes=(\d+)-(\d*)$", self.headers.get("Range", ""))
+        if m:
+            a, z, code = int(m[1]), min(int(m[2] or size - 1), size - 1), 206
+            if a > z:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+        self.send_response(code)
+        self.send_header("Content-Type", self.guess_type(str(f)))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Content-Length", str(z - a + 1))
+        if code == 206:
+            self.send_header("Content-Range", f"bytes {a}-{z}/{size}")
+        self.end_headers()
+        with f.open("rb") as h:
+            h.seek(a)
+            left = z - a + 1
+            while left > 0 and (buf := h.read(min(left, 1 << 18))):
+                self.wfile.write(buf)
+                left -= len(buf)
+
+    def do_POST(self):
+        if not self.allowed():
+            return
+        size = int(self.headers.get("Content-Length") or 0)
+        if size > 1 << 24:
+            self.close_connection = True
+            return self.reply(dict(error="too large"), 413)
+        try:
+            body = json.loads(self.rfile.read(size) or b"{}")
+        except ValueError:
+            return self.reply(dict(error="bad json"), 400)
+        path = urlparse(self.path).path
+        if path == "/api/prepare":
+            if body.get("wait"):
+                return self.reply(wait_for(body.get("id"), body["wait"]))
+            return self.reply(prepare(body.get("id"), body.get("start", False), body.get("bg", False)))
+        if path == "/api/player":
+            return self.reply(control(body))
+        if path == "/api/beats":
+            return self.reply(correct(body.get("id"), body.get("op")))
+        if closing and path in ("/api/focus", "/api/add"):
+            return self.reply(dict(error="closing"), 503)
+        if path == "/api/focus":
+            on_focus()
+        elif path == "/api/ready":  # 첫 화면이 다 그려졌다
+            on_ready()
+        elif path == "/api/title":
+            on_title(" ".join(str(body.get("title") or "Toneko").split())[:300])
+        elif path == "/api/fullscreen":
+            on_fullscreen()
+        elif path == "/api/quit":
+            self.reply(dict(ok=True))
+            return on_quit()
+        elif path == "/api/settings":
+            with lock:
+                settings.update(body)  # 비웠다 채우면 그 사이 재생 중인 곡의 음량이 흔들린다
+                for k in settings.keys() - body.keys():
+                    del settings[k]
+                write(HOME / "settings.json", json.dumps(settings, ensure_ascii=False, indent=1))
+            on_settings(settings)
+            player.set_device(settings.get("device", ""))
+        elif path in ("/api/add", "/api/open", "/api/drop"):
+            # add: 경로 직접, open: 파일/폴더 선택 창, drop: 창에 끌어다 놓은 것
+            paths = body.get("paths", []) if path == "/api/add" else on_open(body.get("kind", "files")) if path == "/api/open" else on_drop(body.get("count", 1))
+            lid = body.get("list")
+            if paths and body.get("kind") == "playlist":  # 불러온 재생목록은 파일 이름으로 새 목록을 만든다
+                with lock:
+                    lid = new_list(Path(paths[0]).stem)["id"]
+                    save()
+            if paths:
+                scan["busy"] = True
+                scan_pool.submit(run_scan, paths, body.get("at"), body.get("play", False), lid, body.get("kind") == "replace")
+            return self.reply(dict(ok=True, count=len(paths), list=lid))
+        elif path == "/api/order":  # 순서 변경, 제거, 정렬, 실행 취소는 모두 "새 목록"을 보내는 것
+            with lock:
+                ids = list(dict.fromkeys(i for i in body.get("ids", []) if i in entries))
+                if body.get("rev") != rev:
+                    return self.reply(dict(error="stale"), 409)
+                get_list(body.get("list"))["ids"][:] = ids
+                save()
+                return self.reply(dict(rev=rev))
+        elif path == "/api/lists":
+            with lock:
+                target, op = get_list(body.get("list")), body.get("op")
+                if op == "new":
+                    target = new_list(body.get("name"), [i for i in body.get("ids", []) if i in entries])
+                elif op == "rename" and body.get("name", "").strip():
+                    target["name"] = body["name"].strip()[:60]
+                elif op == "delete" and len(lists) > 1:
+                    lists.remove(target)
+                    target = lists[0]
+                save()
+                return self.reply(dict(list=target["id"]))
+        elif path == "/api/dead":
+            with lock:
+                items = [entries[i] for i in get_list(body.get("list"))["ids"]]
+            return self.reply(dict(ids=[s["id"] for s in items if s.get("path") and not Path(s["path"]).is_file()]))
+        elif path == "/api/export":
+            target = get_list(body.get("list"))
+            f = on_save(re.sub(r'[<>:"/\\|?*]', "_", target["name"]) + ".m3u8")
+            if not f:
+                return self.reply(dict(cancelled=True))
+            items = [entries[i] for i in target["ids"] if entries[i].get("path")]
+            rows = [f"#EXTINF:{round(s['dur'])},{s['artist'] + ' - ' if s.get('artist') else ''}{s['title']}\n{s['path']}" for s in items]
+            Path(f).write_text("#EXTM3U\n" + "\n".join(rows) + "\n", encoding="utf-8")
+            return self.reply(dict(count=len(items), name=Path(f).name))
+        elif path == "/api/dragout":  # 창 밖으로 끌어내기. 놓을 때까지 답을 미룬다
+            with lock:
+                paths = [entries[i].get("path") for i in body.get("ids", []) if i in entries]
+            paths = [p for p in paths if p and Path(p).is_file()]
+            if not paths:
+                return self.reply(dict(error="Original file not found."))
+            return self.reply(dict(copied=len(paths) if on_drag(paths) else 0))
+        elif path == "/api/reveal":
+            f = entries.get(body.get("id"), {}).get("path")
+            if not f or not Path(f).exists():
+                return self.reply(dict(error="Original file not found."), 404)
+            subprocess.Popen(f'explorer /select,"{f}"')
+        else:
+            return self.reply(dict(error="not found"), 404)
+        self.reply(dict(ok=True))
+
+
+def warm_up():
+    """분석할 곡이 있으면 분석 프로세스를 미리 띄워 첫 분석이 늦지 않게 한다."""
+    if any(s.get("path") and not is_current(LIB / i) for i, s in list(entries.items())):
+        worker.ask("ready")
+
+
+def make_server():
+    ThreadingHTTPServer.allow_reuse_address = False  # 이미 실행 중이면 OSError
+    ThreadingHTTPServer.daemon_threads = True
+    httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    load_settings()
+    load_fixes()
+    load_playlist()  # 포트를 잡은 뒤에만 library를 건드린다
+    global player
+    player = engine.Engine(sound_of, gain_of)
+    player.set_device(settings.get("device", ""))
+
+    def soon():
+        time.sleep(1)
+        warm_up()
+
+    threading.Thread(target=soon, daemon=True).start()
+    return httpd
+
+
+if __name__ == "__main__":  # 개발용: 창 없이 서버만
+    print(URL, flush=True)
+    make_server().serve_forever()

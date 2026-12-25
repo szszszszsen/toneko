@@ -1,0 +1,15 @@
+[project]
+name = "music-player"
+version = "1.2.0"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "numpy",
+    "soxr",
+    "av",
+    "pywebview>=6.2.1",
+]
+
+[dependency-groups]
+dev = [
+    "pyinstaller>=6.22.3",
+]
