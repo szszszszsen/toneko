@@ -15,9 +15,9 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Toneko Setup")]
 [assembly: AssemblyProduct("Toneko")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.2.1.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.7.2")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.1.0")]
 
 static class Setup
 {
@@ -132,7 +132,7 @@ static class Setup
         using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + Name))
         {
             k.SetValue("DisplayName", Name);
-            k.SetValue("DisplayVersion", "1.2");
+            k.SetValue("DisplayVersion", "1.2.1");
             k.SetValue("Publisher", "Toneko");
             k.SetValue("DisplayIcon", Path.Combine(Target, "Toneko.exe"));
             k.SetValue("InstallLocation", Target);

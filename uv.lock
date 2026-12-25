@@ -77,7 +77,7 @@ wheels = [
 
 [[package]]
 name = "music-player"
-version = "1.2.0"
+version = "1.2.1"
 source = { virtual = "." }
 dependencies = [
     { name = "av" },
