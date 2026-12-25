@@ -66,8 +66,22 @@ const THEMES = {
     wave: "#586974", g1: "#41515b", g2: "#364650", ramp: ["#2f3e47", "#3d505c", "#7d6450", "#d08a4c", "#f3c684", "#ffffff"] },
   live: { name: "Live Gray", bg: "#c2c2cb", ink: "#16161c", pink: "#00857d", fill: "#ffb60a", low: "#35a55a", mark: "#00605a", on: "#16161c", teal: "#ff9d00", sd: "#7f8ee8", mid: "#8a7a98", gray: "#54545f", line: "#93939f", faint: "#b2b2bc", node: "#d9caec", plot: "#cdcdd6",
     wave: "#a0a0ac", g1: "#adadb8", g2: "#babac4", ramp: ["#c2c2cb", "#b3d3d2", "#35b8ae", "#0a7d78", "#29404f", "#16161c"] },
+  // skin: 색만이 아니라 테두리, 제목판, 버튼까지 따로 그린다 (아래 "특수 테마"의 SKINS)
+  arcade: { name: "Reboot", skin: "arcade", dark: true, bg: "#0a0d10", ink: "#eef3f5", pink: "#2fc8ff", fill: "#7d5b20", mark: "#62d8ff", on: "#fff8e6", teal: "#ff62ad", low: "#1f4fd8", good: "#4fe36a", sd: "#2b86f0", mid: "#a48cff", gray: "#97a4ab", line: "#4c575d", faint: "#1b2226", node: "#1c3f52", plot: "#151d22",
+    wave: "#33414a", g1: "#2c3439", g2: "#15191c", ramp: ["#070a0d", "#0b2742", "#125f9c", "#22b9ff", "#ff9acb", "#ffffff"] },
+  respect: { name: "Respect", skin: "respect", dark: true, bg: "#0b0a0b", ink: "#f5f4f4", pink: "#ffb02e", fill: "#f7a21b", mark: "#ffc629", on: "#1a1000", teal: "#ff5f8f", low: "#ff5a7a", good: "#4fe36a", sd: "#ff8a4a", mid: "#ff8a4a", gray: "#aaa6a8", line: "#5a5658", faint: "#242123", node: "#4a3520", plot: "#2a2527",
+    wave: "#4b474a", g1: "#2d2b2c", g2: "#141314", ramp: ["#0b0a0b", "#2a1026", "#a3214f", "#f57a26", "#ffd84a", "#ffffff"] },
+  muse: { name: "New World", skin: "muse", bg: "#f7f7f7", ink: "#141213", pink: "#c8061a", fill: "#111011", mark: "#c8061a", on: "#ffffff", teal: "#12a5a8", low: "#b4b2b4", good: "#12a5a8", sd: "#6a686a", mid: "#2a2829", gray: "#6d696c", line: "#b9b5b8", faint: "#e2dfe1", node: "#f3cfd2", plot: "#eceaeb",
+    wave: "#d3cfd1", g1: "#dedbdd", g2: "#ececec", ramp: ["#fbfafa", "#f6dadc", "#ee8088", "#c8061a", "#560610", "#0c0a0b"] },
+  evolve: { name: "Evolve", skin: "evolve", dark: true, bg: "#0d1015", ink: "#f8f3f4", pink: "#ff2f55", fill: "#b3122f", mark: "#ffcb1f", on: "#ffffff", teal: "#6cc0ee", low: "#8c1730", good: "#ffcb1f", sd: "#ff8a2a", mid: "#ffcb1f", gray: "#a3a8b0", line: "#464c56", faint: "#1d2127", node: "#4a1020", plot: "#191d23",
+    wave: "#444a54", g1: "#23272e", g2: "#13161a", ramp: ["#0a0c10", "#251019", "#7d102a", "#f02a45", "#ffbe2a", "#ffffff"] },
+  endless: { name: "Endless", skin: "endless", bg: "#ffffff", ink: "#0d2a25", pink: "#ec2f66", fill: "#ec2f66", mark: "#d81f55", on: "#ffffff", teal: "#0fa588", low: "#a8d5ca", good: "#0fa588", sd: "#4f9c8c", mid: "#4f9c8c", gray: "#546b66", line: "#9fb5af", faint: "#dfe9e6", node: "#c9f0e6", plot: "#eaf3f0",
+    wave: "#c3d2ce", g1: "#dcdee2", g2: "#efeff3", ramp: ["#ffffff", "#d3f3ea", "#5fd2ba", "#0e9480", "#0b3a33", "#041a16"] },
+  traveler: { name: "Time Traveler", skin: "traveler", dark: true, bg: "#040907", ink: "#f4f7f5", pink: "#19d69a", fill: "#0b5a41", mark: "#ffb52e", on: "#ffffff", teal: "#12e6d8", low: "#0b5a41", good: "#ffb52e", sd: "#0f9c70", mid: "#19d69a", gray: "#93a59d", line: "#33473f", faint: "#14201b", node: "#0c3a2b", plot: "#0f1f19",
+    wave: "#31443c", g1: "#1c2622", g2: "#101714", ramp: ["#020504", "#06261c", "#0b7a55", "#19d69a", "#ffd23a", "#ffffff"] },
 };
 const C = { ...THEMES.pink };
+let K = null;  // 특수 테마일 때 그 그리는 법(SKINS의 하나), 색만 바꾸는 테마는 null
 let themed = null;
 const PITCH = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const KEY = ["C", "D♭", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
@@ -86,7 +100,7 @@ let lists = [], lib = new Map(), view = localStorage.view, playing = localStorag
 let D = null, songId = null, songs = [], jobs = {}, message = "", hot = [], volume = clamp(+(localStorage.volume ?? 80), 0, 100);
 
 // ---------- 오디오 ----------
-const DEFAULTS = { device: "", norm: "off", restore: false, follow: true, vuMin: -48, specSpeed: 165, specRange: "20-20000", prefetch: true, onTop: false, theme: "pink", keys: {}, cols: null };
+const DEFAULTS = { device: "", norm: "off", restore: false, follow: true, vuMin: -48, specSpeed: 165, specRange: "20-20000", prefetch: true, onTop: false, theme: "pink", beatTail: true, beatPulse: true, beatGlow: true, keys: {}, cols: null };
 let S = { ...DEFAULTS, theme: localStorage.theme ?? "pink" };
 function setting(k, v) {
   S[k] = v; wake();
@@ -502,9 +516,13 @@ function ask(title, body, value) {
 }
 
 // ---------- 그리기 도구 ----------
-const font = (px, bold) => { g.font = `${bold ? "700 " : ""}${px}px DJV, "Malgun Gothic", monospace`; };
-function text(s, x, y, px, color, { bold = false, align = "left", sp = 0, max } = {}) {
-  font(px, bold); g.fillStyle = color; g.textAlign = align; g.letterSpacing = sp + "px"; g.textBaseline = "alphabetic";
+// sign: 제목과 이름표, 큰 숫자. 특수 테마에서는 곡 이름 같은 내용과 다른 글꼴을 쓴다
+const font = (px, bold, sign) => { g.font = K ? K.font(px, bold, sign) : `${bold ? "700 " : ""}${px}px DJV, "Malgun Gothic", monospace`; };
+function text(s, x, y, px, color, { bold = false, align = "left", sp = 0, max, wide, face, sign = sp > 0 } = {}) {  // face: 글꼴을 직접 정한다, wide: 특수 테마의 큰 글자. 옆으로 넓히는 테마도 있다
+  if (wide && K) { const k = K.wide ? wide : 1; g.save(); g.translate(x, y); g.scale(k, 1); text(s, 0, 0, px, color, { bold, align, sp, face, max: max && max / k, sign: true }); g.restore(); return; }
+  if (bold && K?.thinHangul && !sign && /[\u3131-\uD7A3]/.test(s)) bold = false;
+  if (face) g.font = face; else font(px, bold, sign);
+  g.fillStyle = color; g.textAlign = align; g.letterSpacing = sp + "px"; g.textBaseline = "alphabetic";
   g.fillText(s, x, y, max);
   g.letterSpacing = "0px";
 }
@@ -514,8 +532,12 @@ function dot(x, y, r, c) { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7);
 function clip(x, y, w, h, fn) { g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); fn(); g.restore(); g.globalAlpha = 1; }
 // 화면은 두 번에 나눠 그린다. still: 바뀌지 않는 부분(한 장으로 그려 두고 쓴다), live: 소리를 따라 움직이는 부분
 let still = true, live = true;
-const head = (n, name, x, y) => { if (!still) return; text(n, x, y, 14, C.mark, { bold: true, sp: 1 }); text(name, x + 36, y, 14, C.ink, { bold: true, sp: 1.5 }); };
-const stat = (label, val, x, y, max) => { if (still) text(label, x, y, 13, C.gray, { sp: 1.5 }); if (live) text(val, x, y + 28, 20, C.ink, { max }); };
+const head = (n, name, x, y) => {
+  if (!still) return;
+  if (K) return K.head(n, name, x, y);
+  text(n, x, y, 14, C.mark, { bold: true, sp: 1 }); text(name, x + 36, y, 14, C.ink, { bold: true, sp: 1.5 });
+};
+const stat = (label, val, x, y, max) => { if (K?.stat) return K.stat(label, val, x, y, max); if (still) text(label, x, y, 13, K?.label ?? C.gray, { sp: 1.5 }); if (live) text(val, x, y + 28, 20, K?.lamp(label) ?? C.ink, { max, bold: !!K, wide: 1.1 }); };
 // 숫자 한 줄: 첫 칸은 a, 마지막 칸은 z에 두고 이름 글자 사이의 빈칸이 모두 같게 놓는다 (13px 한 글자 = 9.327, 마지막 글자 뒤 1.5는 뺀다)
 function stats(a, z, y, list) {
   const wide = list.map(v => v[0].length * 9.327 - 1.5), space = (z - a - wide.slice(0, -1).reduce((p, w) => p + w, 0)) / (list.length - 1);
@@ -530,6 +552,397 @@ function fit(s, w) {  // 현재 글꼴 기준으로 넘치면 …로 줄인다
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
 const hit = (x, y, w, h, fn, drag) => hot[hot.push({ x, y, w, h, fn, drag }) - 1];
 
+// ---------- 특수 테마 ----------
+// 색만이 아니라 테두리, 버튼, 글꼴까지 바꾸는 테마. 패널과 글자의 자리는 다른 테마와 똑같이 두고, 비어 있는 틈에만 테두리를 두른다
+// 새로 만들 때: 버튼과 표시창은 frames()의 테두리 안쪽에 3 이상 여유를 두고 들어가야 한다
+const shade = (y0, y1, ...c) => { const v = g.createLinearGradient(0, y0, 0, y1); c.forEach((s, i) => v.addColorStop(i / (c.length - 1), s)); return v; };
+const across = (x0, x1, ...c) => { const v = g.createLinearGradient(x0, 0, x1, 0); c.forEach((s, i) => v.addColorStop(i / (c.length - 1), s)); return v; };
+const metal = (y0, y1) => shade(y0, y1, "#f4f7f8", "#b3bcc1", "#7d868b", "#4a5157", "#6d767b");
+function plate(x0, y0, x1, y1, [a, b, c, d], r = 5) {  // 네 귀를 왼쪽 위부터 시계 방향으로 비스듬히 깎은 판
+  const p = [[x0 + a, y0], [x1 - b, y0], [x1, y0 + b], [x1, y1 - c], [x1 - c, y1], [x0 + d, y1], [x0, y1 - d], [x0, y0 + a]].filter(([x, y], i, all) => { const q = all[(i + 7) % 8]; return x !== q[0] || y !== q[1]; });
+  g.beginPath(); g.moveTo((p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2);
+  for (let i = 1; i <= p.length; i++) g.arcTo(...p[i % p.length], ...p[(i + 1) % p.length], r);
+  g.closePath();
+}
+const edge = () => GR === GM ? 18 : 15;
+// 메뉴, 검색, NEXT. 버튼과 글자의 가운데(32)에 맞춘다
+const topFrames = () => [[GL - 18, 12, LR + 18, 52], [GM - 18, 12, MR + edge(), 52], [GR - edge(), 12 + NY, GE + 18, 52 + NY]];
+// BEAT, PLAYLIST, METER, SPECTROGRAM, METADATA, DOTS. 다섯째 값은 크게 깎을 귀
+const frames = () => [
+  [GL - 18, 60, LR + 18, 942 + LB, [0, 1, 0, 0]],
+  [GM - 18, 60 + PT, MR + edge(), 440 + PT + R1, [0, 0, 0, 1]],
+  [GR - edge(), 60 + MT, GE + 18, 440 + MT + RM, [0, 1, 1, 0]],
+  [GM - 18, SY - 20, GE + 18, SY + 98 + SH, [0, 1, 1, 0]],
+  [QX - 18, QT - 20, QX + QW + (QX === GM ? edge() : 18), QT + 83.5 + 5 * QG, [0, 1, 0, 0]],
+  [DX - (DX === GR ? edge() : 18), DT - 20, DE + 18, DT + DH + 101.5, [0, 1, 1, 0]],
+];
+const deck = () => [GL - 18, 953 + LB, LR + 18, 1078 + LB], slots = () => [[433, 963 + LB, LR + 9, 991 + LB], [GL - 9, 1004 + LB, LR + 9, 1064 + LB]];  // 재생 버튼 자리와 그 안의 표시창 둘
+const stage = { c: null, lamp: null, of: "" };  // 바탕과 테두리를 한 번만 그려 둔 그림
+function drawStage() {
+  const of = [cv.width, cv.height, innerWidth, themed, K.backdrop && cover && coverOf].join(), main = g;
+  if (stage.of !== of) {
+    (stage.c ??= document.createElement("canvas")).width = cv.width; stage.c.height = cv.height;
+    clearTo(stage.c.getContext("2d", { alpha: false })); K.paint(-ox / scale, -oy / scale, innerWidth / scale, innerHeight / scale);
+    stage.lamp = null; K.paintLamp?.(); g = main; stage.of = of;
+  }
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(stage.c, 0, 0); g.restore();
+}
+
+// Reboot: 은색 금속 테두리와 파란 제목판
+function streaks() {  // 천장의 조명. 창 위쪽에만 걸친다
+  const x0 = -ox / scale, w = innerWidth / scale, mid = x0 + w / 2;
+  g.lineCap = "round";
+  for (let i = 0; i < 34; i++) {
+    const v = Math.sin(i * 127.1 + 11.7) * 43758.5453, u = v - Math.floor(v), a = Math.PI * (0.27 + 0.46 * u);
+    g.strokeStyle = i % 3 ? "#1ca6ff" : "#a5ebff"; g.lineWidth = 4; g.beginPath(); g.ellipse(mid, -w * 0.21 + (i % 8) * 11, w * 0.78, w * 0.21, 0, a, a + 0.02 + 0.03 * ((u * 7) % 1)); g.stroke();
+  }
+  g.lineCap = "butt";
+}
+const LAMP = { MOMENTARY: "#2ce89a", INTEGRATED: "#2ce89a", "RMS MAX": "#ff77b8", KEY: "#f5d32a", SCALE: "#f5d32a", TEMPO: "#ff77b8", TRACK: "#62d8ff" };
+const arcade = {
+  wide: true, thinHangul: true,  // 한글은 고정폭 굴림. 굵게 하면 획이 뭉개진다
+  font: (px, bold, sign) => `${bold ? "700 " : ""}${px}px ${sign ? "Bahnschrift, " : ""}DJV, GulimChe, "Malgun Gothic", monospace`,
+  ink: "#ffffff", halo: "#bfe9ff", arcs: ["#ffa24a", "#2fc8ff", "#ff62ad"], label: "#ffa24a", keyInk: LAMP.KEY, boxInk: "#9ccfe4", rule: "#2a343a", lamp: k => LAMP[k], meta: () => "#ffa24a", bar: () => C.pink,
+  head(n, name, x, y) {
+    const in_ = x === GR && GR !== GM ? 12 : 15, l = x - in_, t = y - 17, w = 78 + in_ + name.length * 12;
+    g.beginPath(); g.moveTo(l, t + 4); g.lineTo(l + 4, t); g.lineTo(l + w - 34, t); g.lineTo(l + w - 24, t + 8); g.lineTo(l + w, t + 8); g.lineTo(l + w, t + 24); g.lineTo(l, t + 24); g.closePath();
+    g.fillStyle = shade(t, t + 24, "#2f8ec4", "#14587f", "#0c3249"); g.fill(); g.strokeStyle = "#5cbce8aa"; g.lineWidth = 1; g.stroke();
+    text(n, x, y, 14, "#9fe8ff", { bold: true, wide: 1.2 }); text(name, x + 36, y, 14, "#ffffff", { bold: true, sp: 0.8, wide: 1.2 });
+  },
+  ring() {  // 커버를 두른 흰 고리와 바깥의 네 토막
+    for (const [w, v] of [[17, 0.05], [12, 0.09], [8, 0.16], [4.5, 1]]) ringArc(130, 0, 7, "#eaf8ff", w, v);
+    for (let i = 0; i < 4; i++) { const a = Math.PI * (i / 2 + 0.25); ringArc(244, a - 0.42, a + 0.42, "#dfe7ea", 3, 1); }
+    g.globalAlpha = 1;
+  },
+  tab(l, y, z, on) { g.beginPath(); g.roundRect(l, y, z - l, 19, 3); g.fillStyle = on ? shade(y, y + 19, "#7be9f7", "#1da5bc") : shade(y, y + 19, "#29698e", "#123a52"); g.fill(); },
+  tabInk: on => on ? "#04222a" : "#d2eaf6",
+  row(x, y, w, h) { rect(x, y, w, h, across(x, x + w, "#94702c", "#6c4f1a", "#33240a")); g.strokeStyle = "#e3b44e99"; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1); },
+  box(x, y, w, h) { g.beginPath(); g.roundRect(x, y, w, h, 4); g.strokeStyle = metal(y, y + h); g.lineWidth = 2.6; g.stroke(); },
+  // 은색 테두리 안의 어두운 유리. 재생 버튼은 하늘색으로, 고른 재생 순서는 테두리만 초록으로 켜진다
+  keycap(id, half, { main, picked, over, p }) {
+    const top = id.startsWith("order"), w = top ? 17 : half, h = top ? 14 : 18;
+    plate(-w, -h, w, h, [5, 5, 5, 5], 3); g.fillStyle = picked ? "#16e391" : metal(-h, h); g.fill(); g.strokeStyle = "#0008"; g.lineWidth = 1; g.stroke();
+    plate(-w + 2.5, -h + 2.5, w - 2.5, h - 2.5, [4, 4, 4, 4], 2); g.fillStyle = main ? shade(-16, 16, "#0d3042", "#1b86b2", "#9af0ff") : over || p ? shade(-16, 16, "#1b3a48", "#0e2530") : shade(-16, 16, "#2a3035", "#0b0e10"); g.fill();
+    return main ? "#ffffff" : picked ? "#3df0a6" : undefined;
+  },
+  frame(x0, y0, x1, y1, cut, w = 6) {
+    plate(x0, y0, x1, y1, cut); g.save(); g.shadowColor = "#000"; g.shadowBlur = 16 * px(); g.fillStyle = C.bg; g.fill(); g.restore();
+    g.strokeStyle = "#1c2024"; g.lineWidth = w + 4; g.stroke(); g.strokeStyle = metal(y0, y1); g.lineWidth = w; g.stroke(); g.strokeStyle = "#ffffff90"; g.lineWidth = 0.9; g.stroke();
+  },
+  paint(x0, y0, w, h) {
+    g.fillStyle = shade(y0, y0 + h, "#0b0e10", "#171c20", "#060809"); g.fillRect(x0, y0, w, h);
+    for (let i = 0; i < 9; i++) { g.strokeStyle = i % 2 ? "#2a3035" : "#090b0d"; g.lineWidth = 13; g.beginPath(); g.ellipse(x0 + w / 2, -w * 0.21 + i * 11, w * 0.78, w * 0.21, 0, 0, Math.PI); g.stroke(); g.strokeStyle = "#69747a55"; g.lineWidth = 1; g.stroke(); }
+    g.globalAlpha = 0.5; streaks(); g.globalAlpha = 1;
+    for (const f of topFrames()) this.frame(...f, [0, 12, 0, 0], 3);
+    for (const [a, b, c, d, cut] of frames()) this.frame(a, b, c, d, cut.map(v => v ? 22 : 6));
+    const [a, y, b, z] = deck();
+    plate(a, y, b, z, [6, 8, 6, 6]); g.fillStyle = shade(y, z, "#d5dcdf", "#98a2a7", "#6b747a", "#50585e"); g.fill();
+    g.save(); g.clip(); for (let i = y; i < z; i += 2.6) line(a, i, b, i, "#ffffff16", 0.7); g.restore();
+    plate(a, y, b, z, [6, 8, 6, 6]); g.strokeStyle = "#ffffffaa"; g.lineWidth = 1.4; g.stroke();
+    for (const f of slots()) { plate(...f, [5, 5, 5, 5], 3); g.fillStyle = "#07090b"; g.fill(); g.strokeStyle = "#3b4348"; g.lineWidth = 2; g.stroke(); }
+    g.save(); g.shadowColor = "#ff2f6d"; g.shadowBlur = 9 * px(); line(a + 4, 947.5 + LB, b - 4, 947.5 + LB, "#ff5a8c", 3); g.restore();
+  },
+  paintLamp() {  // 박자에 맞춰 밝아지는 조명만 따로 그려 둔다. 메뉴와 패널에 가린 곳은 비운다
+    const c = stage.lamp = document.createElement("canvas");
+    c.width = cv.width; c.height = Math.max(1, Math.ceil((oy + 60 * scale) * cv.width / innerWidth));
+    clearTo(c.getContext("2d")); g.clearRect(-ox / scale, -oy / scale, innerWidth / scale, 70 + oy / scale); streaks();
+    g.globalCompositeOperation = "destination-out"; for (const [a, b, c, d] of topFrames()) g.fillRect(a - 3, b - 3, c - a + 6, d - b + 6);
+    g.globalCompositeOperation = "source-over";
+  },
+  beat(b) { if (!stage.lamp) return; g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = Math.exp(-3 * (b % 1)); g.drawImage(stage.lamp, 0, 0); g.restore(); },
+};
+
+// Respect: 흐린 커버 위에 테두리 없는 유리판을 띄운다. 노란 제목 숫자와 끝이 비스듬한 이름표를 쓴다
+const GAUGE = ["#fff3c4", "#ffe04a", "#ffc629", "#ffa23a", "#ff7f5a", "#ff5a7a"].map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
+const gauge = Array.from({ length: 36 }, (_, i) => { const v = i / 35 * 5, k = Math.min(4, Math.floor(v)); return `rgb(${mix(GAUGE[k], GAUGE[k + 1], v - k)})`; });
+const LATO = 'Lato, "Segoe UI", "Malgun Gothic", sans-serif', JUDGE = 949.5;  // JUDGE: 판정선의 높이
+const tag = (x, y, w, c) => { g.beginPath(); g.moveTo(x, y); g.lineTo(x + w - 11, y); g.lineTo(x + w, y + 18); g.lineTo(x, y + 18); g.closePath(); g.fillStyle = c; g.fill(); };  // 끝이 비스듬한 이름표
+const respect = {
+  backdrop: true, halo: "#ffb52e", arcs: ["#ff5f8f", "#ffc629", "#f5f4f4"],  // arcs: 안쪽부터 저음, 중음, 고음. 이 테마에는 푸른색을 쓰지 않는다
+  get ink() { const v = g.createConicGradient(-Math.PI / 2, CX, CY); [[0, "#ffd21f"], [0.25, "#ffa83a"], [0.5, "#ff7f86"], [0.75, "#ffa83a"], [1, "#ffd21f"]].forEach(([at, c]) => v.addColorStop(at, c)); return v; },  // 노랑에서 분홍으로 물드는 고리
+  font: (px, bold, sign) => `${bold ? "700 " : sign ? "600 " : ""}${px}px ${LATO}`,
+  label: "#a4a8ae", boxInk: "#d9dbde", sub: "#ffffff", rule: "#ffffff24",
+  lamp: () => undefined, keyFace: `20px ${LATO}`, fonts: ["16px Lato", "700 16px Lato"], keyMark: () => rect(64, 114, 20, 2, "#ffc629"),
+  meta: i => ["#f5c723", "#f9ab35", "#fb8f4c", "#fb7668", "#f7608a", "#ee52a6"][i], vu: v => gauge[Math.round(v * 35)], bar: () => across(GL, LR, "#ffc91f", "#ff7a2a"),
+  head(n, name, x, y) {
+    const l = x - (x === GR && GR !== GM ? edge() : 18), z = n === "06" ? LR : n === "01" ? MR : n === "04" ? QX + QW : GE;
+    rect(l, y - 20, 4, 27, "#ff9a2e"); line(x, y + 8, n === "01" ? x + 150 : z, y + 8, "#ffffff40", 1.2);
+    text(n, x, y, 14, "#ffc629", { face: `600 14px ${LATO}` }); text(name, x + 36, y, 14, "#f2f3f5", { face: `700 15px ${LATO}`, sp: 0.6 });
+  },
+  stat(label, val, x, y, max) {
+    const gold = { MOMENTARY: 1, INTEGRATED: 1, TRACK: 1, KEY: 1, SCALE: 1 }[label], pink = label === "TEMPO" || label === "RMS MAX", low = y + 28;
+    if (still) { const face = `700 12.5px ${LATO}`; g.font = face; tag(x - 7, y - 13.5, g.measureText(label).width + 28, "#ffffff26"); text(label, x, y, 13, "#ffffff", { face }); }
+    if (live) text(val, x, low, 20, gold ? "#ffd02e" : pink ? "#ff86bd" : "#ffffff", { face: `${gold || pink ? "700 " : ""}21px ${LATO}`, max });
+  },
+  platter() {},  // LP판 홈을 그리지 않는다
+  ring() { ringArc(130, 0, 7, "#ffffff", 3, 1); g.globalAlpha = 1; },
+  note(x, y) { for (const [r, v, c] of [[18, 0.18, "#ffd9a0"], [10.5, 1, "#ffffff"], [7.5, 1, "#ff3f75"]]) { g.globalAlpha = v * lines; dot(x, y, r, c); } },  // 떨어지는 노트처럼 흰 테를 두른 원
+  row(x, y, w, h) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + w, y); g.lineTo(x + w - 8, y + h); g.lineTo(x, y + h); g.closePath(); g.fillStyle = across(x, x + w, "#ffc71f", "#ffab22", "#ff7f2c"); g.fill(); },
+  box(x, y, w, h) { rect(x, y, w, h, "#00000070"); rect(x, y, w, 1.6, "#ffffff59"); },
+  keycap(id, half, { main, picked, over, off, p }) {  // 납작한 타일. 재생과 고른 재생 순서만 노랗다
+    const hot = over || p, top = id.startsWith("order"), fix = !main && !top, w = top ? 17 : fix ? Math.min(half, 16) : 18, h = top ? 13 : fix ? 13 : 16;
+    if (fix && !hot) return off ? undefined : id === "beatReset" ? "#ffc629" : "#e2e4e7";
+    g.beginPath(); g.roundRect(-w, -h, w * 2, h * 2, 3); g.fillStyle = main || picked ? "#ffc629" : hot ? "#ffffff55" : "#ffffff24"; g.fill();
+    return main || picked ? "#1a1000" : "#ffffff";
+  },
+  fader(x, y) { rect(x - 2.5, y - 8, 5, 16, "#ffffff"); },
+  paint(x0, y0, w, h) {
+    // 배경: 흐린 커버와 가는 빗금
+    g.fillStyle = "#211c1f"; g.fillRect(x0, y0, w, h);
+    if (cover) {
+      const k = Math.max(w, h) * 1.2, d = cv.width / innerWidth * scale; g.save(); g.filter = `blur(${42 * d}px) saturate(1.2)`; g.drawImage(cover, x0 + (w - k) / 2, y0 + (h - k) / 2, k, k); g.restore();
+    } else for (const [a, b, c] of [[0.35, 0.05, "#8e5a2c"], [0.62, 0.5, "#6e3348"], [0.95, 0.2, "#a8456a"], [0.8, 1, "#9c6a2e"], [0.3, 0.95, "#7a3a55"]]) {
+      const v = g.createRadialGradient(x0 + a * w, y0 + b * h, 0, x0 + a * w, y0 + b * h, w * 0.4); v.addColorStop(0, c); v.addColorStop(1, c + "00"); g.fillStyle = v; g.fillRect(x0, y0, w, h);
+    }
+    g.fillStyle = "#0b0a0b59"; g.fillRect(x0, y0, w, h);
+    g.strokeStyle = "#ffffff0b"; g.lineWidth = 1.2; g.beginPath(); for (let i = -h; i < w; i += 7) { g.moveTo(x0 + i, y0); g.lineTo(x0 + i + h, y0 + h); } g.stroke();
+    // 유리판
+    const glass = "#1c1a1cb8", list = frames(), right = x0 + w;
+    rect(x0, y0, w, 54 - y0, "#161416cc"); if (NY) rect(GR - 18, 58, right - GR + 18, NY - 4, "#161416cc");
+    for (const [a, b, c, d] of [...list, deck()]) rect(a, b, c - a, d - b, glass);
+    rect(GL - 18, JUDGE + LB, LW + 36, 3, "#ffffff");  // 판정선
+    rect(DX, DT + 10, DE - DX, DH + 16, "#00000059");
+  },
+  beat(b) {  // 박자마다 판정선의 네 자리 중 하나가 짧게 빛난다
+    const l = GL - 18, lane = (LW + 36) / 4, x = l + lane * (Math.floor(b) % 4 + 0.5);
+    g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = Math.exp(-4 * (b % 1)); g.translate(x, JUDGE + LB + 1.5); g.scale(1, 0.13);
+    const f = g.createRadialGradient(0, 0, 0, 0, 0, 62); f.addColorStop(0, "#ffffff"); f.addColorStop(0.4, "#ffe3a0cc"); f.addColorStop(1, "#ff6a5a00"); g.fillStyle = f; g.beginPath(); g.arc(0, 0, 62, 0, 7); g.fill(); g.restore();
+  },
+};
+// New World: 흰 종이 위에 45도로 접은 검정, 빨강 삼각형. 얇은 흰 판 아래로 색이 비치고, 마름모와 가는 선, 점선을 쓴다
+const ANGLE = '"Toneko Angle", "Segoe UI", "Malgun Gothic", sans-serif', SERIF = '"Noto Serif KR", "Source Serif 4", "Times New Roman", Batang, serif';
+const facet = (c, ...p) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = c; g.fill(); };
+const gem = (x, y, r, c) => facet(c, [x, y - r], [x + r, y], [x, y + r], [x - r, y]);  // 마름모
+const dash = (c, w, on, ...p) => { g.setLineDash(on ? [7, 5] : []); g.strokeStyle = c; g.lineWidth = w; g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); g.setLineDash([]); };
+const muse = {
+  halo: "#ea0616", arcs: ["#141213", "#c8061a", "#8f8a8d"], fonts: ['16px "Toneko Angle"', '700 16px "Toneko Angle"'],
+  font: (px, bold, sign) => sign ? `${bold ? "700 " : "600 "}${px}px "Segoe UI", "Malgun Gothic", sans-serif` : `${bold ? "700 " : "500 "}${px}px ${SERIF}`,
+  label: "#6d696c", boxInk: "#141213", sub: "#c8061a", rule: "#0000001c", lamp: k => k === "KEY" || k === "SCALE" || k === "TEMPO" || k === "TRACK" ? "#c8061a" : "#141213",
+  keyFace: `20px ${ANGLE}`, keyMark: () => facet("#8a0606", [66, 104], [78, 115], [66, 126]),
+  meta: () => "#8a0606", vu: v => v < 0.18 ? "#ea0616" : `rgb(${mix([20, 18, 19], [186, 182, 184], (v - 0.18) / 0.82)})`, bar: () => "#c8061a",
+  head(n, name, x, y) {  // 숫자는 빨간 마름모 안에, 제목 밑줄은 끝에서 45도로 꺾인다
+    const z = n === "06" ? LR : n === "01" ? x + 150 : n === "04" ? QX + QW : GE;
+    const face = `700 12.5px ${ANGLE}`; g.font = face; const mid = x + g.measureText(n).width / 2;
+    gem(mid, y - 4.5, 14.5, "#c8061a"); dash("#141213", 1.2, false, [mid + 14.5, y - 4.5], [mid + 27, y + 8], [z, y + 8]);
+    text(n, x, y, 14, "#ffffff", { face }); text(name, x + 36, y, 14, "#141213", { face: `700 15px ${ANGLE}`, sp: 1 });
+  },
+  stat(label, val, x, y, max) {
+    if (still) text(label, x, y, 13, this.label, { face: '600 12px "Segoe UI", sans-serif', sp: 1 });
+    if (live) text(val, x, y + 28, 20, this.lamp(label), { face: `700 20px ${ANGLE}`, max });
+  },
+  platter() {  // 부챗살 스피너. 살이 조금씩 기울어 있다
+    const n = 20;
+    ringArc(182, 0, 7, "#ffffff", 104, 0.55);
+    for (let i = 0; i < n; i++) {
+      const a = i * 2 * Math.PI / n + Math.PI / n, p = polar(a, 134), q = polar(a + 0.09, 230);
+      if (i % 2) { g.beginPath(); g.arc(CX, CY, 230, a + 0.09, a + 0.09 + 2 * Math.PI / n); g.arc(CX, CY, 134, a + 2 * Math.PI / n, a, true); g.closePath(); g.fillStyle = "#0000000a"; g.fill(); }
+      line(...p, ...q, "#12a5a855", 1.2);
+    }
+    ringArc(230, 0, 7, "#12a5a8", 1.2, 0.6); g.globalAlpha = 1;
+  },
+  ring() { ringArc(129, 0, 7, "#ffffff", 9, 1); ringArc(134, 0, 7, "#141213", 1.4, 1); ringArc(124.5, 0, 7, "#141213", 1.4, 1); g.globalAlpha = 1; },
+  note(x, y) { for (const [r, v, c] of [[21, 0.16, "#ea0616"], [13, 1, "#ffffff"], [10, 1, "#c8061a"]]) { g.globalAlpha = v * lines; gem(x, y, r, c); } },
+  row(x, y, w, h) { facet("#111011", [x, y], [x + w, y], [x + w, y + h], [x, y + h]); rect(x, y, 3, h, "#ea0616"); facet("#ea0616", [x + w, y + h - 9], [x + w, y + h], [x + w - 9, y + h]); },
+  box(x, y, w, h) { rect(x, y, w, h, "#ffffffb0"); dash("#141213", 1.2, false, [x + w, y], [x, y], [x, y + h - 14], [x + 14, y + h], [x + w, y + h]); dash("#14121366", 1.2, true, [x + w, y], [x + w, y + h]); },
+  keycap(id, half, { main, picked, over, off, p }) {  // 마름모 버튼. 재생은 빨강, 고른 재생 순서는 검정
+    const hot = over || p, top = id.startsWith("order"), r = main ? 20 : top ? 18 : Math.min(half + 4, 18);
+    if (main || picked || hot && !off) gem(0, 0, r, main ? hot ? "#ea0616" : "#c8061a" : picked ? "#111011" : "#dcd8da");
+    return main || picked ? "#ffffff" : undefined;
+  },
+  fader(x, y) { gem(x, y, 8, "#141213"); },
+  sheet([a, b, c, d], cut) { g.beginPath(); g.moveTo(a, b); g.lineTo(c, b); g.lineTo(c, d); g.lineTo(a + cut, d); g.lineTo(a, d - cut); g.closePath(); },
+  corner: () => [LR + 18, 60],
+  paint(x0, y0, w, h) {
+    // 접힌 종이. 창 높이를 한 칸으로 삼아 45도로만 자른다
+    const u = h / 4, X = x0 + w, Y = y0 + h, tri = (x, y, r, c, d) => facet(c, ...{ up: [[x - r, y], [x + r, y], [x, y - r]], down: [[x - r, y], [x + r, y], [x, y + r]], left: [[x, y - r], [x, y + r], [x - r, y]], right: [[x, y - r], [x, y + r], [x + r, y]] }[d]);
+    rect(x0, y0, w, h, "#f7f7f7");
+    tri(x0 + w * 0.3, y0, u * 2, "#8a0606", "down"); tri(x0 + w * 0.3, y0, u * 1.1, "#ea0606", "down"); tri(x0 + w * 0.3 + u, y0 + u, u, "#0a0a0a", "right");
+    tri(x0, y0 + u * 2, u * 1.5, "#0a0a0a", "right"); tri(x0, y0 + u * 3, u, "#8a0606", "right"); tri(x0 + u, Y, u, "#5f5f5d", "up");
+    tri(X, y0 + u * 1.2, u * 1.6, "#0a0a0a", "left"); tri(X, y0 + u * 1.6, u, "#8a0606", "left"); tri(X - u * 0.6, y0, u * 0.8, "#c9c7c8", "down");
+    tri(x0 + w * 0.62, Y, u * 1.7, "#8a0606", "up"); tri(x0 + w * 0.62, Y, u * 0.9, "#0a0a0a", "up"); tri(x0 + w * 0.62 + u * 1.7, Y, u, "#dcdadb", "up"); tri(X, Y - u * 0.7, u * 0.9, "#ea0606", "left");
+    tri(x0 + w * 0.55, y0 + u * 2, u * 0.8, "#dcdadb", "right"); tri(x0 + w * 0.45, y0 + u * 2, u * 0.7, "#0a0a0a", "left");
+    // 위쪽 띠와 흰 판
+    g.fillStyle = shade(y0, 54, "#d2d0d1", "#f6f5f5"); g.fillRect(x0, y0, w, 54 - y0); line(x0, 54, X, 54, "#141213", 1.2); if (NY) { rect(GR - 18, 58, X - GR + 18, NY - 4, "#f6f5f5"); line(GR - 18, 54 + NY, X, 54 + NY, "#141213", 1.2); }
+    for (const f of [...frames(), deck()]) { this.sheet(f, 14); g.fillStyle = "#faf9f9ee"; g.fill(); rect(f[0], f[1], f[2] - f[0], 2, "#8a0606"); }
+    // BEAT: 오른쪽 위의 접힌 귀와 원을 품은 마름모
+    const [cx, cy] = this.corner(), bx = ring.x, by = ring.y, r = 330 * ring.k; g.save(); this.sheet(frames()[0], 14); g.clip(); g.beginPath(); g.rect(GL - 18, 60, LW + 36, 760 + LB); g.clip();  // 마름모가 BEAT CORRECTION 줄에 닿지 않게
+    facet("#d9d6d8", [bx - r, by], [bx, by - r], [bx, by]); facet("#ebe9ea", [bx, by - r], [bx + r, by], [bx, by]); facet("#e3e0e2", [bx, by + r], [bx + r, by], [bx, by]);
+    dash("#141213", 1.2, false, [bx - r, by], [bx, by - r], [bx + r, by]); dash("#14121388", 1.2, true, [bx - r, by], [bx, by + r], [bx + r, by]);
+    facet("#0a0a0a", [cx - 104, cy + 34], [cx, cy + 34], [cx, cy + 138]); facet("#c8061a", [cx - 52, cy + 34], [cx, cy + 34], [cx, cy + 86]);
+    g.restore();
+    dash("#14121355", 1.2, true, [DX, DT + 10], [DE, DT + 10]); dash("#14121355", 1.2, true, [DX, DT + DH + 26], [DE, DT + DH + 26]);
+  },
+  beat(b) { const [x, y] = this.corner(); g.globalAlpha = 0.9 * Math.exp(-4 * (b % 1)); facet("#ff4a55", [x - 52, y + 34], [x, y + 34], [x, y + 86]); g.globalAlpha = 1; },  // 박자마다 접힌 귀가 밝아진다
+};
+// Evolve: 어두운 붉은 공간에 테가 붉게 빛나는 판. 왼쪽 위가 탭처럼 솟고, 버튼은 불이 들어오는 빨간 키다
+const DIN = 'Bahnschrift, "Malgun Gothic", sans-serif', HEAVY = '"Segoe UI Black", "Arial Black", "Malgun Gothic", sans-serif';
+const key3d = (x, y, w, h, r, on) => {  // 빨간 키 하나. on이면 불이 켜진다
+  g.beginPath(); g.roundRect(x, y, w, h, r); g.fillStyle = on ? shade(y, y + h, "#ff7d86", "#f0263f", "#a80d24") : shade(y, y + h, "#3b4048", "#23272d", "#15181c"); g.fill();
+  g.strokeStyle = on ? "#ffd9dd" : "#666d78"; g.lineWidth = 1.2; g.stroke();
+};
+const evolve = {
+  ink: "#ffd21f", halo: "#ffb31f", arcs: ["#ff2f55", "#ff8a2a", "#e9eef2"],
+  font: (px, bold, sign) => sign ? `${bold ? "700 " : "600 "}${px}px ${DIN}` : `${bold ? "700 " : ""}${px}px "Trebuchet MS", "Malgun Gothic", sans-serif`,
+  label: "#b3b8c0", boxInk: "#eef0f3", sub: "#ff5f7b", rule: "#ffffff1f", keyFace: `19px ${HEAVY}`, keyMark: () => key3d(64, 106, 18, 18, 4, true),
+  lamp: k => ({ MOMENTARY: 1, INTEGRATED: 1, KEY: 1, SCALE: 1, TRACK: 1, GRID: 1 }[k] ? "#ffcb1f" : k === "TEMPO" || k === "RMS MAX" ? "#ff6480" : "#ffffff"),
+  meta: () => "#ffb92e", vu: v => v < 0.18 ? "#ff2f55" : v < 0.36 ? "#ff8a2a" : "#ffd21f", bar: () => across(GL, LR, "#b3122f", "#ff3a5c"),
+  head(n, name, x, y) {  // 번호는 좁은 노란 글자, 이름은 옆으로 넓은 두꺼운 흰 글자에 붉은 외곽선
+    text(n, x, y, 14, "#ffcb1f", { face: `condensed 700 18px ${DIN}` });
+    g.save(); g.translate(x + 36, y); g.scale(1.3, 1); g.font = `15px ${HEAVY}`; g.lineJoin = "round"; g.textAlign = "left"; g.letterSpacing = "-0.3px";
+    g.strokeStyle = "#4a0716"; g.lineWidth = 4.4; g.strokeText(name, 0, 1.4); g.strokeStyle = "#e0284c"; g.lineWidth = 2.8; g.strokeText(name, 0, 0.6);
+    text(name, 0, 0, 14, shade(-11, 1, "#ffffff", "#ffffff", "#b9bfc6"), { face: `15px ${HEAVY}`, sp: -0.3 }); g.restore();
+  },
+  stat(label, val, x, y, max) {
+    if (still) text(label, x, y, 13, this.label, { face: `600 13px ${DIN}`, sp: 0.8 });
+    if (live) text(val, x, y + 28, 20, this.lamp(label), { face: `700 21px ${DIN}`, max });
+  },
+  platter() { ringArc(139, 0, 7, "#ff3a5c", 2, 0.7); g.globalAlpha = 1; },  // 디스크를 두른 붉은 고리 하나. 움직이는 것은 네 선뿐이다
+  ring() { ringArc(131, 0, 7, "#0a0a0c", 9, 1); ringArc(125.5, 0, 7, "#e9eef2", 2, 1); g.globalAlpha = 1; },
+  note(x, y) { for (const [r, v, c] of [[19, 0.22, "#ffb31f"], [11.5, 1, "#ffffff"], [8.5, 1, "#6d6a6c"], [6, 1, "#ffffff"], [2.6, 1, "#2a2527"]]) { g.globalAlpha = v * lines; dot(x, y, r, c); } },  // 둥근 노트
+  row(x, y, w, h) { rect(x, y, w, h, across(x, x + w, "#a3112c", "#5c0c1c", "#1f0d14")); rect(x, y, w, 1.2, "#ff5f7b"); rect(x, y + h - 1.2, w, 1.2, "#ff5f7b"); rect(x, y, 3, h, "#ffcb1f"); },
+  box(x, y, w, h) {
+    rect(x, y, w, h, "#00000085"); g.strokeStyle = "#4a505a"; g.lineWidth = 1; g.strokeRect(x, y, w, h);
+    const n = 9; g.strokeStyle = "#ffffff"; g.lineWidth = 1.8; g.beginPath(); for (const [a, b, i, j] of [[x, y, 1, 1], [x + w, y, -1, 1], [x + w, y + h, -1, -1], [x, y + h, 1, -1]]) { g.moveTo(a + n * i, b); g.lineTo(a, b); g.lineTo(a, b + n * j); } g.stroke();
+  },
+  keycap(id, half, { main, picked, over, off, p }) {
+    const top = id.startsWith("order"), fix = CTRL.has(id), w = top ? 17 : fix ? Math.min(half, 15) : 18, h = top ? 14 : fix ? 13 : 17;
+    if (!fix || over || p) key3d(-w, -h, w * 2, h * 2, 5, main || picked || (over || p) && !off);
+    return main || picked || over || p ? "#ffffff" : off ? undefined : id === "beatReset" ? "#ffcb1f" : "#e8ebef";
+  },
+  fader(x, y) { key3d(x - 5, y - 9, 10, 18, 3, true); },
+  sheet([a, b, c, d], tab, dip = 6) {  // 왼쪽은 제목만큼, 오른쪽은 짧게 솟은 판
+    g.beginPath(); [[a, b + 9], [a + 9, b], [a + tab, b], [a + tab + 6, b + dip], [c - 64, b + dip], [c - 58, b], [c - 9, b], [c, b + 9], [c, d - 9], [c - 9, d], [a + 9, d], [a, d - 9]].forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath();
+  },
+  wings(r, t) {  // 갈라진 꺾쇠 둘
+    g.beginPath(); for (const i of [1, -1]) [[14, -(r - 14)], [r, 0], [14, r - 14], [14, r - 14 - t], [r - t, 0], [14, -(r - 14 - t)]].forEach(([x, y], n) => n ? g.lineTo(x * i, y) : g.moveTo(x * i, y)), g.closePath();
+  },
+  paint(x0, y0, w, h) {
+    const Y = y0 + h; g.fillStyle = shade(y0, Y, "#0a0e12", "#07080a", "#0b0709"); g.fillRect(x0, y0, w, h);  // 거의 검정
+    g.save(); g.translate(x0 + w / 2, y0 + h / 2); g.scale(1.25, 1); for (const [r, t] of [[h * 0.56, h * 0.13], [h * 0.3, h * 0.07]]) { this.wings(r, t); g.fillStyle = "#0e1114"; g.fill(); g.strokeStyle = "#22272c"; g.lineWidth = 1.2; g.stroke(); } g.restore();
+    [...frames(), deck()].forEach((f, i) => {
+      const [a, b, c, d] = f, flat = i === 6, up = flat ? b : b - (i === 1 && NY ? 4 : 8);  // 제목 글자의 자리는 그대로 두고 판의 윗변만 올려 숨 쉴 틈을 준다
+      this.sheet([a, up, c, d], 214, flat ? 0 : 6);  // 재생 버튼이 닿지 않게 그 판만 위가 평평하다
+      g.fillStyle = shade(up, d, "#14181d", "#0c0e11", "#0f0b0d"); g.fill(); g.strokeStyle = shade(up, d, "#aab6be", "#625b62", "#a82a42"); g.lineWidth = 1.6; g.stroke();  // 위는 은색, 아래로 갈수록 붉다
+    });
+  },
+};
+
+// Endless: 흰 바탕에 끝없이 도는 화살표 고리와 둥근 버튼
+const ROUND = '"Century Gothic", "Segoe UI", "Malgun Gothic", sans-serif';
+function arrows(x, y, r0, r1, n, turn, c, only) {  // 화살표 n개로 된 고리. only가 있으면 그 하나만
+  const at = (a, r) => [x + Math.cos(a) * r, y + Math.sin(a) * r], mid = (r0 + r1) / 2, e = (r1 - r0) * 0.22; g.fillStyle = c;
+  for (let i = 0; i < n; i++) {
+    if (only != null && only !== i) continue;
+    const a = turn + i * 2 * Math.PI / n + 0.04, z = a + 2 * Math.PI / n - 0.36;
+    g.beginPath(); g.arc(x, y, r1, a, z); g.lineTo(...at(z, r1 + e)); g.lineTo(...at(z + 0.27, mid)); g.lineTo(...at(z, r0 - e)); g.arc(x, y, r0, z, a, true); g.lineTo(...at(a + 0.13, mid)); g.closePath(); g.fill();
+  }
+}
+const target = (x, y, r, c) => { dot(x, y, r, c); dot(x, y, r * 0.72, "#ffffff"); dot(x, y, r * 0.44, c); };  // 과녁
+const BLACK = (y0, y1) => shade(y0, y1, "#1d2725", "#08100e", "#0b4238");  // 검정. 아래로 갈수록 짙은 초록이 돈다
+const endless = {
+  meter(fn) { const was = C.pink; C.pink = "#0a8a6c"; try { fn(); } finally { C.pink = was; } },  // 그래프는 모두 초록, 분홍은 강조에만 쓴다
+  dots: ["#0b5a4a", "#0fa588", "#7fcfbd"],
+  halo: "#0fa588", arcs: ["#ec2f66", "#0d2a25", "#0fa588"], lit: "#ec2f66",
+  ink: "#0d2a25",
+  font: (px, bold, sign) => sign ? `${bold ? "700 " : ""}${px}px ${ROUND}` : `${bold ? "700 " : ""}${px}px "Segoe UI", "Malgun Gothic", sans-serif`,
+  label: "#546b66", boxInk: "#0d2a25", sub: "#d81f55", rule: "#0d2a251f", keyFace: `700 19px ${ROUND}`, keyMark: () => target(73, 115, 10, "#ec2f66"),
+  lamp: k => k === "TEMPO" || k === "RMS MAX" ? "#d81f55" : { KEY: 1, SCALE: 1, TRACK: 1, MOMENTARY: 1, INTEGRATED: 1, GRID: 1 }[k] ? "#0a8a6c" : "#0d2a25",
+  meta: () => "#0a8a6c", vu: v => v < 0.18 ? "#ec2f66" : `rgb(${mix([10, 80, 66], [96, 212, 184], (v - 0.18) / 0.82)})`, bar: () => across(GL, LR, "#ec2f66", "#0fa588"),
+  head(n, name, x, y) {  // 흰 배너에 핑크 밑줄. 첫 글자만 굵은 핑크다
+    const l = x - (x === GR && GR !== GM ? edge() : 18), wide = 78 + name.length * 12.4, r = l + wide, z = n === "06" ? LR : n === "01" ? r + 30 : n === "04" ? QX + QW : GE;
+    facet("#ffffff", [l + 10, y - 20], [r + 10, y - 20], [r - 8, y + 8], [l, y + 8], [l, y - 10]);
+    g.fillStyle = across(l, r, "#ff4f7d", "#c4164a"); g.beginPath(); [[l, y + 7], [r - 8, y + 7], [r + 4, y - 11], [z, y - 11], [z, y - 9.4], [r + 6.5, y - 9.4], [r - 5.5, y + 11], [l, y + 11]].forEach(([a, b], i) => i ? g.lineTo(a, b) : g.moveTo(a, b)); g.closePath(); g.fill();
+    for (let i = 0; r + 16 + i * 7 < z; i++) for (const j of [0, 1]) if ((i * 7 + j * 5) % 11 < 7) { g.globalAlpha = Math.max(0.1, 0.7 - i / 34); dot(r + 16 + i * 7, y - 4 + j * 6, 1.5, i % 9 < 6 ? "#ff6b95" : "#2fc4a6"); } g.globalAlpha = 1;
+    text(n, x, y, 14, "#0a8a72", { face: `700 14px ${ROUND}` }); let at = x + 36; const half = { PLAYLIST: 4, SPECTROGRAM: 7, METADATA: 4 }[name] ?? 1, red = shade(y - 11, y + 1, "#ff4f7d", "#c4164a"), green = shade(y - 11, y + 1, "#0f5a4c", "#08201b");
+    [...name].forEach((c, i) => {  // 앞은 핑크(첫 글자만 굵게), 뒤는 굵은 짙은 초록, O에는 과녁 점
+      const face = `${i && i < half ? "" : "700 "}15.5px ${ROUND}`; text(c, at, y, 14, i < half ? red : green, { face }); const w = g.measureText(c).width;
+      if (c === "O") dot(at + w / 2, y - 5.6, 2.3, "#ec2f66"); at += w + 0.7;
+    });
+  },
+  stat(label, val, x, y, max) {
+    if (still) text(label, x, y, 13, this.label, { face: `700 11.5px ${ROUND}`, sp: 0.6 });
+    if (live) text(val, x, y + 28, 20, this.lamp(label), { face: `700 19px ${ROUND}`, max });
+  },
+  platter() { dot(CX, CY, 128, "#ffffff"); ringArc(138, 0, 7, "#0d2a25", 4, 1); g.globalAlpha = 1; },  // 은테 디스크와 검은 고리
+  ring() { const v = g.createLinearGradient(CX - 90, CY - 90, CX + 90, CY + 90); ["#ffffff", "#8b9299", "#f2f5f7", "#6b7278", "#d5dade"].forEach((c, i) => v.addColorStop(i / 4, c)); ringArc(129.5, 0, 7, v, 8, 1); ringArc(125.2, 0, 7, "#14181c", 1.4, 1); g.globalAlpha = 1; },
+  note(x, y) { for (const [r, v, c] of [[18, 0.14, "#0fa588"], [10.5, 1, "#0d2a25"], [7.5, 1, "#ffffff"], [4.5, 1, "#ec2f66"]]) { g.globalAlpha = v * lines; dot(x, y, r, c); } },
+  row(x, y, w, h) { g.beginPath(); g.roundRect(x, y, w, h, [0, h / 2, h / 2, 0]); g.fillStyle = across(x, x + w, "#ec2f66", "#ff6b95"); g.fill(); },
+  box(x, y, w, h) { g.beginPath(); g.roundRect(x, y, w, h, Math.min(9, w / 4)); g.fillStyle = "#ffffff"; g.fill(); g.strokeStyle = "#8fb3a9"; g.lineWidth = 1.4; g.stroke(); },
+  keycap(id, half, { main, picked, over, off, p }) {  // 둥근 버튼. 재생은 핑크, 고른 재생 순서는 짙은 초록
+    const top = id.startsWith("order"), fix = CTRL.has(id), r = main ? 19 : top ? 17 : fix ? Math.min(half, 15) : 18, lit = main || picked;
+    if (lit || !fix || (over || p) && !off) {
+      dot(0, 0, r, main ? shade(-r, r, "#ff6b95", "#ec2f66", "#b8124a") : picked ? BLACK(-r, r) : over || p ? "#c9f0e6" : "#ffffff"); g.strokeStyle = lit ? "#ffffff" : "#1b5a4e"; g.lineWidth = 1.3; g.beginPath(); g.arc(0, 0, r - (lit ? 3 : 0.7), 0, 7); g.stroke();
+    }
+    return lit ? "#ffffff" : undefined;
+  },
+  fader(x, y) { dot(x, y, 8.5, "#ffffff"); target(x, y, 7, "#ec2f66"); },
+  paint(x0, y0, w, h) {  // 흰 바탕, 옅은 곡선과 날아가는 화살촉, 옅은 하늘빛 화살표 고리와 가운데 점
+    const X = x0 + w, Y = y0 + h, mx = x0 + w * 0.6, my = y0 + h * 0.52;
+    g.fillStyle = shade(y0, Y, "#ffffff", "#fbf9fd", "#f1f7fa"); g.fillRect(x0, y0, w, h);
+    for (let i = 0; i < 12; i++) {
+      const a = w * (0.14 + i * 0.075), b = h * (0.1 + i * 0.1), y = y0 + h * 0.16;
+      g.strokeStyle = ["#eecbe4", "#c4e8ef", "#d9d0ea"][i % 3]; g.lineWidth = 1.6; g.beginPath(); g.ellipse(mx, y, a, b, 0, 0, 7); g.stroke();
+      for (let k = 0; k < 10; k++) { const t = 0.25 + k * 0.29 + i * 0.05, x = mx + Math.cos(t) * a, v = y + Math.sin(t) * b, z = 5 + i * 0.7; facet("#cbc4d8", [x - z, v - z], [x + z, v], [x - z, v + z], [x - z * 0.35, v]); }
+    }
+    const pale = shade(my - h * 0.44, my + h * 0.44, "#e6f0f3", "#d6e6ec"); arrows(mx, my, h * 0.27, h * 0.44, 3, -0.6, pale); dot(mx, my, h * 0.17, pale);  // 흰 바탕 뒤로 옅게 깔리는 원
+    rect(x0, y0, w, 52 - y0, "#ffffff"); rect(x0, 52, w, 2.4, across(x0, X, "#ec2f66", "#ec2f66", "#0fa588")); if (NY) { rect(GM - 18, 57, X - GM + 18, NY - 5, "#ffffff"); rect(GM - 18, 52 + NY, X - GM + 18, 2, "#0fa588"); }
+    for (const [a, b, c, d] of [...frames(), deck()]) {  // 섹션은 모두 같은 흰 판
+      plate(a, b, c, d, [5, 14, 5, 14], 3); g.save(); g.shadowColor = "#0b2f2950"; g.shadowBlur = 9 * px(); g.fillStyle = "#ffffff"; g.fill(); g.restore(); g.strokeStyle = "#1b5a4e"; g.lineWidth = 1.5; g.stroke();
+    }
+  },
+};
+
+// Time Traveler: 거의 검은 초록 바탕, 은색 틀에 끼운 검은 화면, 초록 글자와 노란 점수
+const traveler = {
+  ink: "#19f0d8", halo: "#19d69a", arcs: ["#ffb52e", "#19d69a", "#f4f7f5"], dots: ["#ffb52e", "#19d69a", "#0f8f7c"], lit: "#ffb52e",
+  font: (px, bold, sign) => sign ? `${bold ? "700 " : ""}${px}px ${DIN}` : `${bold ? "600 " : ""}${px}px "Segoe UI", "Malgun Gothic", sans-serif`,
+  label: "#1cc48c", boxInk: "#1cc48c", sub: "#ffb52e", rule: "#19d69a30", keyFace: `600 19px ${DIN}`, keyMark() { this.mark(73, 115, 5.2, 2.7); },
+  lamp: k => k === "RMS MAX" ? "#ff5a6e" : { KEY: 1, SCALE: 1, TEMPO: 1, TRACK: 1, MOMENTARY: 1, INTEGRATED: 1, GRID: 1 }[k] ? "#ffb52e" : "#f4f7f5",
+  meta: () => "#1cc48c", vu: v => v < 0.18 ? "#ff5a6e" : v < 0.36 ? "#ffb52e" : "#19d69a", bar: () => across(GL, LR, "#0b7a55", "#19f0d8"),
+  mark(x, y, r, d) { for (const [i, j] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) dot(x + i * r, y + j * r, d, "#19d69a"); },  // 제목 앞의 네 점
+  head(n, name, x, y) {  // 제목판: 왼쪽 위에 붙은 판, 초록 밑줄, 가는 각진 글자
+    const l = x - (x === GR && GR !== GM ? edge() : 18) + 5, t = y - 25, r = x + 58 + name.length * 11.5;
+    facet("#0f1a16", [l, t], [r, t], [r, y + 1], [r - 8, y + 9], [l, y + 9]);
+    g.strokeStyle = "#19d69a"; g.lineWidth = 1.6; g.beginPath(); g.moveTo(l, y + 9); g.lineTo(r - 8, y + 9); g.lineTo(r, y + 1); g.lineTo(r, y - 6); g.stroke();
+    text(n, x, y, 14, "#ffb52e", { face: `600 14px ${DIN}` }); this.mark(x + 26, y - 5, 3.3, 1.5); text(name, x + 36, y, 14, "#2be3a7", { face: `400 15px ${DIN}`, sp: 0.8 });
+  },
+  stat(label, val, x, y, max) {
+    if (still) text(label, x, y, 13, this.label, { face: `400 13px ${DIN}`, sp: 0.8 });
+    if (live) text(val, x, y + 28, 20, this.lamp(label), { face: `600 20px ${DIN}`, max });
+  },
+  platter() {  // 회색 고리 사이에 초록 불이 들어온 원형 장치. 움직이지 않는다
+    g.globalAlpha = 1; dot(CX, CY, 128, "#020504"); ringArc(135, 0, 7, "#121a17", 13, 1); ringArc(142, 0, 7, "#aeb7b3", 2.4, 1);
+    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; ringArc(135.5, a - 0.2, a + 0.2, "#19d69a", 6, 1); } g.globalAlpha = 1;
+    g.strokeStyle = "#1c5a45"; g.lineWidth = 1.6; g.beginPath(); for (let i = 0; i < 120; i++) if (i % 30) { const a = i * Math.PI / 60; g.moveTo(...polar(a, 224)); g.lineTo(...polar(a, 230)); } g.stroke();  // 원의 잔눈금
+  },
+  ring() { ringArc(127.5, 0, 7, "#d5dbd8", 3, 1); g.globalAlpha = 1; },
+  note(x, y) { for (const [r, v, c] of [[19, 0.2, "#19f0d8"], [11, 1, "#f4f7f5"], [8, 1, "#0d1512"], [4.5, 1, "#19f0d8"]]) { g.globalAlpha = v * lines; dot(x, y, r, c); } },
+  row(x, y, w, h) { rect(x, y, w, h, across(x, x + w, "#04140e", "#0a4a36")); rect(x, y, w, 1.2, "#19d69a"); rect(x, y + h - 1.2, w, 1.2, "#19d69a"); rect(x + w - 4, y, 4, h, "#2bf0c0"); },
+  box(x, y, w, h) {
+    rect(x, y, w, h, "#020504"); g.strokeStyle = "#1f5a46"; g.lineWidth = 1.2; g.strokeRect(x, y, w, h);
+    const n = Math.min(8, w / 3); facet("#19d69a", [x + w - n, y], [x + w, y], [x + w, y + n]); facet("#19d69a", [x, y + h - n], [x + n, y + h], [x, y + h]);
+  },
+  key(x, y, w, h, on) { g.beginPath(); g.roundRect(x, y, w, h, 4); g.fillStyle = on ? shade(y, y + h, "#5ff5cd", "#19d69a", "#0c8a63") : shade(y, y + h, "#f6f8f7", "#cfd5d2", "#a3aca8"); g.fill(); g.strokeStyle = on ? "#c9ffee" : "#ffffff"; g.lineWidth = 1; g.stroke(); },  // 은색 건반. 켜지면 초록
+  keycap(id, half, { main, picked, over, off, p }) {
+    const top = id.startsWith("order"), fix = CTRL.has(id), w = top ? 17 : fix ? Math.min(half, 15) : 18, h = top ? 14 : fix ? 13 : 17, hot = (over || p) && !off;
+    if (!fix || hot) this.key(-w, -h, w * 2, h * 2, main || picked || hot);
+    return fix && !hot ? undefined : off ? "#7d8783" : "#07120e";
+  },
+  fader(x, y) { this.key(x - 5, y - 9, 10, 18, false); rect(x - 1, y - 6, 2, 12, "#0c8a63"); },
+  paint(x0, y0, w, h) {  // 물결치는 점들. 섹션 사이로만 보인다
+    const Y = y0 + h; g.fillStyle = shade(y0, Y, "#06120d", "#030705", "#05140e"); g.fillRect(x0, y0, w, h);
+    const lots = [[], [], []]; for (let y = 60 + NY; y < Y; y += 15) for (let x = x0 + 8; x < x0 + w; x += 15) { const v = Math.sin(x / 130 + Math.sin(y / 95) * 1.6) * Math.cos(y / 120 - x / 420), k = Math.floor((v + 0.2) * 2.6); if (k >= 0) lots[Math.min(2, k)].push([x, y + v * 7]); }
+    lots.forEach((all, k) => { g.fillStyle = ["#0b3a2a", "#0f5a41", "#168a62"][k]; for (const [x, y] of all) g.fillRect(x, y, 1.6 + k * 0.4, 1.6 + k * 0.4); });
+    [...frames(), deck()].forEach(([a, b, c, d], i) => {  // 은색 틀에 끼운 검은 화면. 글자 자리는 그대로 두고 틀의 윗변만 올린다
+      const up = i === 6 ? b - 4 : b - (i === 1 && NY ? 5 : 9);
+      plate(a, up, c, d, [11, 11, 11, 11], 1); g.fillStyle = shade(up, d, "#f3f5f4", "#c3cac7", "#dfe4e2", "#9aa39f"); g.fill(); g.strokeStyle = "#020403"; g.lineWidth = 1.5; g.stroke();
+      for (const [x, y, m, n] of [[c, up, -1, 1], [a, d, 1, -1]]) facet("#19d69a", [x + m * 13, y + n * 1.2], [x + m * 22, y + n * 1.2], [x + m * 19, y + n * 4.2], [x + m * 13, y + n * 4.2]);  // 틀에 박힌 초록 조각
+      plate(a + 5, up + 4, c - 5, d - 5, [9, 9, 9, 9], 1); g.fillStyle = shade(up, d, "#0a110e", "#040706", "#06130e"); g.fill(); g.strokeStyle = "#0d3427"; g.lineWidth = 1.2; g.stroke();
+    });
+  },
+};
+const CTRL = new Set(["fineEarlier", "fineLater", "beatEarlier", "beatLater", "tempoHalf", "tempoDouble", "beatReset"]);  // BEAT CORRECTION의 작은 버튼
+const SKINS = { arcade, respect, muse, evolve, endless, traveler };
 // ---------- 시간 위치 ----------
 function beatAt(t, b = D.beats) {
   let lo = 0, hi = b.length - 1;
@@ -621,34 +1034,69 @@ function drawArcs(s) {
   const f = clamp(s.t * SFPS, 0, spec.n - 1.001), i = Math.floor(f);
   g.lineCap = "round";
   ARCS.forEach(([r, , , c, turn], n) => {
-    const e = spec.env[n], v = e[i] + (e[i + 1] - e[i]) * (f - i), a = Math.PI / 2 + n * Math.PI * 2 / 3 + s.beat * turn, h = 0.05 + 1.35 * v;
-    g.strokeStyle = C[c]; g.lineWidth = 4.5;
+    const e = spec.env[n], v = e[i] + (e[i + 1] - e[i]) * (f - i), a = Math.PI / 2 + n * Math.PI * 2 / 3 + s.beat * turn, h = 0.05 + 1.35 * v, ink = K?.arcs?.[n] ?? C[c];
+    glow(r, a - h, a + h, ink, 4.5, lines); g.lineCap = "round";
+    g.strokeStyle = ink; g.lineWidth = 4.5;
     g.beginPath(); g.arc(CX, CY, r, a - h, a + h); g.stroke();
   });
   g.lineCap = "butt";
 }
+// Settings의 Beat effect 세 가지(꼬리, 파동, 발광). 흐림 필터는 무거워서 옅은 선을 겹쳐 빛나게 한다
+const GLOW = 0.1, HALO = [[22, 0.07], [15, 0.1], [9, 0.16], [4, 0.26]];
+function ringArc(r, a, z, c, w, alpha, cap = "butt") { g.globalAlpha = alpha; g.strokeStyle = c; g.lineWidth = w; g.lineCap = cap; g.beginPath(); g.arc(CX, CY, r, a, z); g.stroke(); }
+function glow(r, a, z, c, w, alpha) {
+  if (!S.beatGlow || alpha <= 0) return;
+  for (const [more, v] of HALO) ringArc(r, a, z, c, w + more, v * GLOW * alpha, "round");
+  g.globalAlpha = alpha;
+}
+function drawPulse(beat) {  // 박마다 커버에서 퍼지는 고리. 첫 박은 박자 원 밖으로도 퍼진다
+  const f = beat % 1, left = 1 - f, out = 1 - left * left, w = 1 + 4 * left;
+  const pulse = (r, c, v) => { glow(r, 0, 7, C.pink, w, 0.6 * left * lines); ringArc(r, 0, 7, c, w, v * left * lines); };
+  pulse(132 + out * 104, C.pink, 0.5);
+  if (Math.floor(beat) % 4 === 0) pulse(236 + out * 36, C.dark ? "#ffffff" : C.pink, 0.6);
+}
+const beatInk = () => ({ ink: K?.ink ?? C.pink, halo: K?.halo ?? C.pink });  // 박자 선과 그 둘레의 빛
+function drawTail(beat) {  // 박자 선. 지난 자리는 옅고 끝으로 갈수록 밝고 굵어진다
+  const { ink, halo } = beatInk(), top = -Math.PI / 2, end = top + (beat % 4) * Math.PI / 2, long = Math.min(beat * Math.PI / 2, Math.PI * 0.6), start = end - long, n = 24, [x, y] = polar(end, 236);
+  ringArc(236, top, end, typeof ink === "string" ? halo : ink, 5, (typeof ink === "string" ? 0.45 : 1) * lines, "round");
+  if (long > 0.01 && typeof ink === "string") {  // 조각을 이어 그리면 이음매가 보여서, 끝이 넓어지는 도형 하나를 원뿔 그라데이션으로 칠한다
+    const fade = g.createConicGradient(start, CX, CY), edge = side => i => g.lineTo(...polar(start + long * i / n, 236 + side * (2.5 + 2.5 * (i / n) ** 2)));
+    for (let i = 0; i <= 8; i++) fade.addColorStop(long / (2 * Math.PI) * i / 8, `rgba(${mix(rgb(halo), rgb(ink), i / 8)}, ${(i / 8) ** 2})`);
+    const steps = Array.from({ length: n + 1 }, (_, i) => i);
+    g.globalAlpha = lines; g.fillStyle = fade; g.beginPath(); steps.forEach(edge(1)); steps.reverse().forEach(edge(-1)); g.closePath(); g.fill();
+  }
+  if (K?.note) return K.note(x, y);
+  for (const [r, v] of [[20, 0.13], [13, 0.26], [6, 1]]) { g.globalAlpha = v * lines; dot(x, y, r, r > 6 || !C.dark ? halo : "#ffffff"); }
+}
 let lines = 0;  // 박자 선과 호의 진하기. 재생 중에만 보이고, 멈추면 0.2초 동안 사라진다
 function drawBeat(s) {
   head("06", "BEAT", 64, 80);
-  if (still) { rect(64, 106, 18, 18, C.fill); text("KEY " + s.keyName, 96, 122, 20, C.ink, { bold: true }); }
-  if (still && s.scale !== "—") { font(20, true); text(s.scale, 96 + g.measureText("KEY " + s.keyName).width + 12, 122, 14, C.gray); }
+  if (still) { if (K?.keyMark) K.keyMark(); else rect(64, 106, 18, 18, K ? K.keyInk : C.fill); text("KEY " + s.keyName, 96, 122, 20, K?.lamp("KEY") ?? C.ink, { bold: true, wide: 1.15, face: K?.keyFace }); }
+  if (still && s.scale !== "—") { if (K?.keyFace) g.font = "700 20px DJV"; else font(20, true, true); text(s.scale, 96 + g.measureText("KEY " + s.keyName).width * (K?.wide ? 1.15 : 1) + 12, 122, 14, C.gray); }  // 글꼴이 달라도 조성 이름의 자리는 같게
 
   g.save(); g.translate(ring.x, ring.y); g.scale(ring.k, ring.k); g.translate(-CX, -CY);
   if (still) {
-    g.strokeStyle = C.line; g.lineWidth = 1.2; g.beginPath(); g.arc(CX, CY, 236, 0, 7); g.stroke();
-    drawGrooves(); drawCover();
-    if (D?.pending && !jobs[songId]?.error) text(`ANALYZING ${jobs[songId]?.pct ?? 0}%`, CX, CY + 184, 14, C.gray, { align: "center", sp: 1 });
+    glow(236, 0, 7, C.pink, 1.2, 0.35); g.globalAlpha = 1;
+    g.strokeStyle = C.line; g.lineWidth = 1.2; g.lineCap = "butt"; g.beginPath(); g.arc(CX, CY, 236, 0, 7); g.stroke();
+    if (K?.platter) K.platter(); else drawGrooves();
+    glow(126.5, 0, 7, C.gray, 5, 0.5); g.globalAlpha = 1; g.lineCap = "butt"; drawCover();
+    K?.ring();
+    if (D?.pending && !jobs[songId]?.error) text(`ANALYZING ${jobs[songId]?.pct ?? 0}%`, CX, CY + 184, 14, K?.dim ?? C.gray, { align: "center", sp: 1 });
   }
   if (live) lines = clamp(lines + (audio.paused ? -dt : dt) / 0.2, 0, 1);
   const beat = s.on && !audio.paused ? Math.floor(s.beat) % 4 : -1, frac = s.on ? (s.beat % 4) / 4 : 0;
+  const moving = live && lines && s.on;
+  if (moving && S.beatPulse) drawPulse(s.beat);
+  if (moving) glow(236, -Math.PI / 2, -Math.PI / 2 + frac * 2 * Math.PI, beatInk().halo, 5, lines);
   if (live) g.globalAlpha = lines;
-  if (live && lines && frac > 0) { g.strokeStyle = C.pink; g.lineWidth = 5; g.lineCap = "round"; g.beginPath(); g.arc(CX, CY, 236, -Math.PI / 2, -Math.PI / 2 + frac * 2 * Math.PI); g.stroke(); g.lineCap = "butt"; }
+  if (moving && S.beatTail) { drawTail(s.beat); g.globalAlpha = lines; }
+  else if (live && lines && frac > 0) { g.strokeStyle = beatInk().ink; g.lineWidth = 5; g.lineCap = "round"; g.beginPath(); g.arc(CX, CY, 236, -Math.PI / 2, -Math.PI / 2 + frac * 2 * Math.PI); g.stroke(); g.lineCap = "butt"; }
   if (live && lines && D && !D.pending) drawArcs(s);
   g.globalAlpha = 1;
   if (live) [[CX, CY - 255], [CX + 262, CY + 7], [CX, CY + 269], [CX - 262, CY + 7]].forEach(([x, y], i) => {
     const a = i * Math.PI / 2 - Math.PI / 2;
-    line(...polar(a, 230), ...polar(a, 243), C.ink, 2);
-    text(i + 1, x, y, 20, i === beat ? C.mark : C.gray, { align: "center" });
+    line(...polar(a, 230), ...polar(a, 243), K?.tick ?? C.ink, 2);
+    text(i + 1, x, y, 20, i === beat ? K?.lit ?? C.mark : K?.dim ?? C.gray, { align: "center" });
   });
   g.restore();
   const y = 900 + LB;
@@ -675,7 +1123,7 @@ function drawSearch() {
     g.strokeStyle = C.ink; g.beginPath(); g.moveTo(MR - 17, 27); g.lineTo(MR - 7, 37); g.moveTo(MR - 7, 27); g.lineTo(MR - 17, 37); g.stroke();
     hit(MR - 26, 16, 28, 31, () => closeSearch());
   }
-  g.lineCap = "butt"; line(GM, 48, MR, 48, on ? C.pink : C.line, on ? 2 : 1.4);
+  g.lineCap = "butt"; if (!K) line(GM, 48, MR, 48, on ? C.pink : C.line, on ? 2 : 1.4); else if (on) line(GM, 44, MR, 44, C.pink, 2);
 }
 // 열 사이의 경계 네 개: TITLE|ARTIST|TIME|EXT|KBPS. S.cols는 [첫 경계의 자리(목록 너비에 대한 비율), 나머지 셋이 오른쪽 끝에서 떨어진 거리]
 const COL_LEAST = [110, 62, 50, 46, 58];  // 열마다 가장 좁은 너비
@@ -724,9 +1172,11 @@ function drawList() {
     hit(...nameBox, (x, y, e) => showMenu(e.clientX, e.clientY, listMenu()));
   }
   const { x, y, w, h, row } = LIST, E = edges(), cols = [E[2] - 14, E[3] - 14, MR - 12], AX = E[0] + 7, AR = E[1];
+  const tabs = ["title", "artist", "dur", "ext", "kbps"], bounds = [x, ...E, MR];
+  if (K?.tab) tabs.forEach((t, i) => K.tab(bounds[i] + (i ? 1.5 : 0), 94 + PT, bounds[i + 1] - (i < 4 ? 1.5 : 0), sorted?.key === t));
   const header = (t, key, tx, align, hx, hw) => {
     const on = sorted?.key === key;
-    text(t + (on ? (sorted.dir > 0 ? " ▴" : " ▾") : ""), tx, 108 + PT, 11, on ? C.mark : C.gray, { sp: 1, align });
+    text(t + (on ? (sorted.dir > 0 ? " ▴" : " ▾") : ""), tx, 108 + PT, 11, K?.tabInk ? K.tabInk(on) : on ? C.mark : C.gray, { sp: 1, align });
     if (songs.length > 1) hit(hx, 94 + PT, hw, 22, () => sortBy(key));
   };
   header("TITLE", "title", x + 30, "left", x + 24, 58); header("ARTIST", "artist", AX, "left", AX - 6, Math.min(80, AR - AX));
@@ -742,7 +1192,8 @@ function drawList() {
     const first = Math.floor(scroll / row), last = Math.min(songs.length, first + Math.ceil(h / row) + 1);
     for (let i = first; i < last; i++) {
       const r = songs[i], ry = y + i * row - scroll, j = jobs[r.id], now = r.id === songId && view === playing, picked = sel.has(r.id), over = !moving && !boxing && inList(...mouse) && rowAt(mouse[1]) === i;
-      if (now) rect(x, ry, w, row - 1, C.fill);
+      if (now && K) K.row(x, ry, w, row - 1);
+      else if (now) rect(x, ry, w, row - 1, C.fill);
       else if (picked || over) rect(x, ry, w, row - 1, picked ? C.node : C.plot);
       if (now && picked) rect(x, ry, 4, row - 1, C.ink);
       if (r.id === cursor && !now) { g.strokeStyle = C.sd; g.lineWidth = 1; g.strokeRect(x + 0.5, ry + 0.5, w - 1, row - 2); }
@@ -790,6 +1241,7 @@ function keep(name, key, w, h, draw) {
   return k.c;
 }
 function box(x, y, w, h, title) {
+  if (K) { K.box(x, y, w, h); if (title) text(title, x + 14, y + 23, 13, K.boxInk, { sp: 1.5 }); return; }
   g.strokeStyle = C.line; g.lineWidth = 1.5; g.strokeRect(x, y, w, h);
   if (title) text(title, x + 14, y + 23, 13, C.gray, { sp: 1.5 });
 }
@@ -814,7 +1266,7 @@ function drawMeter(s) {
   const vx = SUB[2] + BW / 2, d = R * 0.6;
   if (still) {
     box(GR, 98 + MT, WW, 95, "WAVEFORM");
-    text("LOUDNESS S", GR + 108, 121 + MT, 13, C.mark, { sp: 1.5 });
+    text("LOUDNESS S", GR + 108, 121 + MT, 13, K ? C.pink : C.mark, { sp: 1.5 });
     for (const [i, t] of ["SCOPE", "SPECTRUM", "VECTOR"].entries()) {
       const x = SUB[i];
       if (t !== "VECTOR") for (let k = 1; k < 4; k++) { line(x + k * BW / 4, T, x + k * BW / 4, T + BH, C.faint); line(x, T + k * BH / 4, x + BW, T + k * BH / 4, C.faint); }
@@ -943,7 +1395,7 @@ function drawVU() {
     if (p >= m.peak) { m.peak = p; m.hold = 1; } else if ((m.hold -= dt) < 0) m.peak -= 24 * dt;
     for (let i = 0; i < SEG; i++) {
       const d = VMIN * (i + 0.5) / SEG;
-      rect(x, y0 + i * sh + 1, 11, sh - 2, db >= d ? (d > -6 ? C.ink : d > -18 ? C.pink : d > -30 ? C.sd : C.low) : C.faint);
+      rect(x, y0 + i * sh + 1, 11, sh - 2, db >= d ? K?.vu ? K.vu(i / (SEG - 1)) : (d > -6 ? C.ink : d > -18 ? C.pink : d > -30 ? C.sd : C.low) : C.faint);
     }
     if (m.peak > VMIN) rect(x, clamp(y0 + h * m.peak / VMIN, y0, y0 + h - 2), 11, 2, m.peak > -0.1 ? C.pink : C.ink);
   });
@@ -1065,19 +1517,20 @@ function drawMeta() {
   const top = QT, gap = QG, x2 = QX + QW * 0.6;
   head("04", "METADATA", QX, top);
   const m = lib.get(songId) ?? {}, col = (title, x, w, lx, rows) => {
-    text(title, x, top + 30, 12, C.mark, { bold: true, sp: 1.5 });
+    text(title, x, top + 30, 12, K?.sub ?? C.mark, { bold: true, sp: 1.5 });
     line(x, top + 40, x + w, top + 40, C.line, 1.4);
     rows.forEach(([k, v], i) => {
       const y = top + 66 + i * gap;
-      text(k, x, y, 12, C.gray, { sp: 1 });
+      text(k, x, y, 12, K ? K.meta(i) : C.gray, { sp: 1 });
       font(14); text(fit(String(v || "—"), w - lx), x + lx, y, 14, v ? C.ink : C.line);
-      if (i < rows.length - 1) line(x, y + gap - 26, x + w, y + gap - 26, C.faint);
+      const under = y + (K ? (gap - 10) / 2 : gap - 26);  // 특수 테마는 테두리가 있어서 글자가 칸 한가운데 오게 긋는다
+      if (i < rows.length - 1) line(x, under, x + w, under, K?.rule ?? C.faint);
     });
   };
   const ch = { 1: "mono", 2: "stereo" }[m.channels] ?? m.channels;
   col("TRACK", QX, x2 - QX - 20, 84, [["TITLE", m.title], ["ARTIST", m.artist], ["ALBUM", m.album], ["ALB.ART", m.albumArtist], ["NUMBER", m.track], ["LENGTH", m.dur && `${fmt(m.dur)}.${String(Math.floor(m.dur % 1 * 1000)).padStart(3, "0")}`]]);
   col("FILE", x2, QX + QW - x2, 92, [["CODEC", m.codec], ["PROFILE", m.profile], ["BITRATE", m.kbps && m.kbps + " kbps"], ["SAMPLE", m.rate && m.rate + " Hz"], ["CHANNELS", ch], ["ENCODING", m.codec && (m.lossless ? "lossless" : "lossy")]]);
-  if (m.codec) dot(QX + QW - 4, top + 61 + 5 * gap, 4, m.lossless ? C.low : C.pink);
+  if (m.codec) dot(QX + QW - 4, top + 61 + 5 * gap, 4, m.lossless ? C.good : C.pink);
 }
 
 // ---------- 05 DOTS ----------
@@ -1086,12 +1539,14 @@ let RAMP, ROWC, groove, rim;
 function applyTheme() {
   themed = S.theme;
   const theme = THEMES[themed] ?? THEMES.pink;
-  Object.assign(C, { dark: false, fill: theme.pink, low: theme.teal }, theme);
+  Object.assign(C, { dark: false, skin: "", fill: theme.pink, low: theme.teal, good: theme.low ?? theme.teal }, theme);
+  K = SKINS[C.skin] ?? null; document.documentElement.className = C.skin;
+  if (K?.fonts) Promise.all(K.fonts.map(f => document.fonts.load(f))).catch(() => {}).then(() => wake());  // 이 테마에서만 쓰는 글꼴은 고를 때 불러온다
   localStorage.theme = themed;  // 다음에 켤 때 설정을 읽기 전부터 이 색으로 그린다
   const root = document.documentElement.style;
   for (const k in C) if (typeof C[k] === "string" && k !== "name") root.setProperty("--" + k, C[k]);
   root.colorScheme = C.dark ? "dark" : "light";
-  const at = [0, 0.28, 0.5, 0.7, 0.86, 1], ramp = C.ramp.map(rgb), rows = [C.pink, C.mid, C.teal].map(rgb);
+  const at = [0, 0.28, 0.5, 0.7, 0.86, 1], ramp = C.ramp.map(rgb), rows = (K?.dots ?? [C.pink, C.mid, C.teal]).map(rgb);
   RAMP = new Uint8ClampedArray(1024);
   for (let i = 0; i < 256; i++) {
     const v = i / 255, k = Math.max(1, at.findIndex(p => p >= v));
@@ -1190,11 +1645,12 @@ function button(id, icon, cx, fn, { main, cy = 977 + LB, color = C.ink, off, hal
   const over = !off && Math.abs(mouse[0] - cx) <= half && Math.abs(mouse[1] - cy) <= 20;
   const p = press[id] = held === id && over ? 1 : (press[id] ?? 0) < 0.02 ? 0 : press[id] * Math.exp(-dt / 0.05), tone = (a, b) => `rgb(${mix(a, b, p)})`, acc = rgb(C.fill);
   g.save(); g.translate(cx, cy + 2 * p); g.scale(1 - 0.16 * p, 1 - 0.16 * p);
-  if (main || over || p) {
+  const cap = K ? K.keycap(id, Math.min(half, 19), { main, picked: id.startsWith("order") && color === C.mark, over, off, p }) : null;  // 버튼 바탕을 그리고 아이콘 색을 돌려준다
+  if (!K && (main || over || p)) {
     g.fillStyle = main ? tone(mix(acc, [0, 0, 0], over ? 0.08 : 0), mix(acc, [0, 0, 0], 0.26)) : tone(rgb(C.node), mix(rgb(C.node), acc, 0.4));
     g.beginPath(); main ? g.arc(0, 0, 20, 0, 7) : g.roundRect(-half, -18, 2 * half, 36, 9); g.fill();
   }
-  g.fillStyle = g.strokeStyle = main ? C.on : off ? C.line : color; g.lineWidth = 1.8; g.lineJoin = g.lineCap = "round";
+  g.fillStyle = g.strokeStyle = off ? C.line : cap ?? (main ? C.on : color); g.lineWidth = 1.8; g.lineJoin = g.lineCap = "round";
   ICON[icon]();
   g.restore();
   Object.assign(hit(cx - half - 1, cy - 20, 2 * half + 2, 40, off ? () => {} : fn), off ? { tip: id, off } : { id, tip: id });  // 꺼진 버튼도 설명은 보여 준다
@@ -1204,9 +1660,9 @@ function drawBeatFix() {
   const cy = 846 + LB, busy = !D || D.pending, fixed = isFixed(), key = (id, cx, o) => button(id, id, cx, ACTIONS[id][2], { cy, off: busy, ...o });
   const [title, fine, beat, tempo, reset] = [138, 75, 60, 62, 16], gap = (LW - title - fine - beat - tempo - reset) / 4;  // 눈에 보이는 폭
   const bar = x => line(x - gap / 2, cy - 11, x - gap / 2, cy + 11, C.line, 1.4);
-  text("BEAT CORRECTION", GL, cy + 5, 13, C.gray, { sp: 1.5 });
+  text("BEAT CORRECTION", GL, cy + 5, 13, K?.label ?? C.gray, { sp: 1.5 });
   let x = GL + title + gap;
-  key("fineEarlier", x + 4, { half: 13 }); text("1/16", x + fine / 2, cy + 5.5, 16, busy ? C.line : C.ink, { bold: true, align: "center" }); key("fineLater", x + fine - 4, { half: 13 });
+  key("fineEarlier", x + 4, { half: 13 }); text("1/16", x + fine / 2, cy + 5.5, 16, busy ? C.line : C.ink, { bold: true, align: "center", sign: true }); key("fineLater", x + fine - 4, { half: 13 });
   bar(x += fine + gap); key("beatEarlier", x + 9); key("beatLater", x + beat - 9);
   bar(x += beat + gap); key("tempoHalf", x + 10); key("tempoDouble", x + tempo - 10);
   bar(x += tempo + gap); key("beatReset", x + 7.5, { off: busy || !fixed, color: C.mark });  // 보정한 곡에서만 분홍색으로 켜진다
@@ -1237,19 +1693,19 @@ function drawNext() {
 function drawTransport(s) {
   if (still) drawControls();
   if (!live) return;
-  if (s.on) { line(GL, 1054 + LB, GL + LW * s.t / D.dur, 1054 + LB, C.ink, 3); hit(60, 1040 + LB, LW + 8, 28, x => seek((x - GL) / LW * D.dur), true); }
+  if (s.on) { line(GL, 1054 + LB, GL + LW * s.t / D.dur, 1054 + LB, K ? K.bar() : C.ink, 3); hit(60, 1040 + LB, LW + 8, 28, x => seek((x - GL) / LW * D.dur), true); }
   if (!message && D) text(`${fmt(s.t)} / ${fmt(D.dur)}`, LR, 1024 + LB, 14, C.gray, { align: "right" });
 }
 function drawControls() {
   const key = (id, cx) => button(id, id, cx, ACTIONS[id][2]);
   button("toggle", audio.paused ? "play" : "pause", 84, toggle, { main: true });
   key("stop", 136); key("prev", 182); key("next", 228);
-  line(262, 966 + LB, 262, 988 + LB, C.line, 1.4);
+  if (!K) line(262, 966 + LB, 262, 988 + LB, C.line, 1.4);
   key("addFiles", 296); key("addFolder", 342);
-  line(376, 966 + LB, 376, 988 + LB, C.line, 1.4);
+  if (!K) line(376, 966 + LB, 376, 988 + LB, C.line, 1.4);
   button("mute", "mute", 410, mute);
   const vw = LW - 386, vx = 445 + volume * vw / 100;
-  line(440, 977 + LB, LR, 977 + LB, C.line, 2); line(440, 977 + LB, vx, 977 + LB, C.ink, 3); dot(vx, 977 + LB, 5, C.ink);
+  line(440, 977 + LB, LR, 977 + LB, C.line, 2); line(440, 977 + LB, vx, 977 + LB, K ? C.pink : C.ink, 3); if (K?.fader) K.fader(vx, 977 + LB); else dot(vx, 977 + LB, 5, C.ink);
   hit(436, 960 + LB, vw + 18, 34, x => setVolume((x - 445) / vw * 100), true).tip = "volume";
   if (message && performance.now() > toastAt) message = "";
   font(14); const cur = lib.get(songId);
@@ -1311,8 +1767,8 @@ function frame() {
   if (S.theme !== themed) applyTheme();
   dragScroll();
   const s = state(), known = { ...s, on: s.on && !D.pending }, main = view2d;
-  const panels = () => { drawBeat(known); drawPlaylist(s); drawMeter(s); drawSpec(s); drawDots(known); drawTransport(s); };
-  const base = () => { hot = []; still = true; live = false; panels(); drawSearch(); drawNext(); drawMeta(); drawBeatFix(); plan(); };
+  const panels = () => { if (K && live && known.on && !audio.paused && S.beatPulse) K.beat?.(known.beat); drawBeat(known); drawPlaylist(s); if (K?.meter) K.meter(() => drawMeter(s)); else drawMeter(s); drawSpec(s); drawDots(known); drawTransport(s); };
+  const base = () => { hot = []; still = true; live = false; if (K) drawStage(); else if (stage.c) Object.assign(stage, { c: null, lamp: null, of: "" }); panels(); drawSearch(); drawNext(); drawMeta(); drawBeatFix(); plan(); };
   try {
     if (now < awake || !busy) { clearTo(main); base(); sheetOf = ""; }
     else {
@@ -1627,15 +2083,17 @@ const sortItems = () => [["Title", "title"], ["Artist", "artist"], ["Album", "al
 const listMenu = () => [...lists.map(l => [`${l.name}  (${l.ids.length})`, "", () => showList(l.id), { checked: l.id === view }]), null, act("newList"), ["Rename", "", renameList], act("removeList", { disabled: lists.length < 2 })];
 const beatItems = () => { const o = { disabled: !D || D.pending }; return [act("beatEarlier", o), act("beatLater", o), act("fineEarlier", o), act("fineLater", o), null, act("tempoHalf", o), act("tempoDouble", o), null, act("beatReset", { disabled: o.disabled || !isFixed() })]; };
 const none = () => ({ disabled: !full().length });
+const GROUPS = ["Basic", "Special"], groupOf = v => GROUPS[v?.skin ? 1 : 0];  // 색만 다른 테마와 모양까지 다른 테마
 const MENUS = {
-  File: () => [act("open"), null, act("addFiles"), act("addFolder"), null, act("newList"), act("loadList"), act("saveList", none()), null, act("prefs"), null, ["Exit", "", () => post("/api/quit")]],
+  File: () => [act("open"), null, act("addFiles"), act("addFolder"), null, act("newList"), act("loadList"), act("saveList", none()), null, ["Exit", "", () => post("/api/quit")]],
   Edit: () => [act("undo", { disabled: !undo.length }), act("redo", { disabled: !redo.length }), null, act("cut", { disabled: !sel.size }), act("copy", { disabled: !sel.size }), act("paste", { disabled: !copied.length }), act("remove", { disabled: !sel.size }), ["Clear", "", () => removeSongs(new Set(full().map(s => s.id))), none()], act("selectAll", none()), ["Sort", "", null, { ...none(), sub: sortItems() }], act("search", none()), null, ["Remove duplicates", "", removeDuplicates, none()], ["Remove dead items", "", removeDead, none()]],
-  View: () => [["Theme", "", null, { sub: Object.entries(THEMES).map(([k, v]) => [v.name, "", () => setting("theme", k), { checked: k === S.theme }]) }], null, act("fullscreen"), act("onTop", { checked: S.onTop })],
+  View: () => [["Theme", "", null, { sub: GROUPS.map(n => [n, "", null, { checked: n === groupOf(THEMES[S.theme]), sub: Object.entries(THEMES).filter(([, v]) => groupOf(v) === n).map(([k, v]) => [v.name, "", () => setting("theme", k), { checked: k === S.theme }]) }]) }], null, act("fullscreen"), act("onTop", { checked: S.onTop })],
   Playback: () => [act("toggle"), act("stop", { disabled: !D }), act("prev"), act("next"), null, ["Order", "", null, { sub: orderItems() }], act("stopAfter", { checked: stopAfter }), ["Cursor follows playback", "", () => setting("follow", !S.follow), { checked: S.follow }], null, ["Beat correction", "", null, { sub: beatItems(), checked: isFixed() }], null, act("queue", { disabled: !sel.size }), [`Clear queue (${queue.length})`, "", () => { queue = []; planned = null; }, { disabled: !queue.length }]],
+  Settings: () => Object.entries(TABS).map(([k, n]) => [n, "", () => openPrefs(k)]),
   Help: () => [["Controls and shortcuts", "", () => openPrefs("keys")], ["About", "", () => about("Playlists and analysis results are stored in the library folder next to the program.\n\nBeats and keys are estimates.\nFont: DejaVu Sans Mono")]],
 };
 function about(text) {
-  ask("Toneko 1.2.1", text);
+  ask("Toneko 1.3", text);
   const logo = new Image(44, 44);
   logo.src = "icon.svg"; logo.alt = ""; logo.style.cssText = "vertical-align:middle;margin-right:14px";
   $("ask").querySelector("h2").prepend(logo);
@@ -1688,7 +2146,7 @@ const TABS = { play: "Playback", view: "Display", analysis: "Analysis", keys: "S
 const FIELDS = {
   play: [["device", "Output device", "", []], ["norm", "Volume leveling", "Evens out loudness between tracks using measured LUFS. Files are not changed.", [["off", "Off"], ["-14", "−14 LUFS (loud)"], ["-16", "−16 LUFS (medium)"], ["-18", "−18 LUFS (quiet)"]]],
     ["restore", "Resume last position", "Starts paused at the track and position you left off."], ["follow", "Cursor follows playback", "The list selection moves along with the playing track."]],
-  view: [["theme", "Theme", "", Object.entries(THEMES).map(([k, v]) => [k, v.name])], ["vuMin", "VU meter range", "", [[-36, "−36 to 0 dB"], [-48, "−48 to 0 dB"], [-60, "−60 to 0 dB"]]], ["specSpeed", "Spectrogram speed", "Faster scrolling shows less time on screen.", [[80, "Slow (about 14 s)"], [165, "Normal (about 7 s)"], [330, "Fast (about 3 s)"]]],
+  view: [["theme", "Theme", "", Object.entries(THEMES).map(([k, v]) => [k, v.name, groupOf(v)])], ["beatTail", "Beat effect: trail", "The beat line ends in a bright, fading trail."], ["beatPulse", "Beat effect: pulse", "A ring spreads from the cover on every beat."], ["beatGlow", "Beat effect: glow", "Adds a faint glow to the lines around the cover."], ["vuMin", "VU meter range", "", [[-36, "−36 to 0 dB"], [-48, "−48 to 0 dB"], [-60, "−60 to 0 dB"]]], ["specSpeed", "Spectrogram speed", "Faster scrolling shows less time on screen.", [[80, "Slow (about 14 s)"], [165, "Normal (about 7 s)"], [330, "Fast (about 3 s)"]]],
     ["specRange", "Spectrogram range", "", [["20-20000", "Full, 20 Hz – 20 kHz"], ["40-10000", "40 Hz – 10 kHz"], ["20-1000", "Lows, 20 Hz – 1 kHz"], ["1000-20000", "Highs, 1 – 20 kHz"]]], ["onTop", "Always on top", "Keeps the window above other windows."]],
   analysis: [["prefetch", "Analyze next track ahead", "Panels fill in right away when the next track starts."]],
 };
@@ -1714,7 +2172,9 @@ async function drawPage() {
     }
     if (opts) {
       input = el("select", "", ...opts.map(([v, n]) => { const o = el("option", n); o.value = v; o.selected = String(S[k]) === String(v); return o; }));
-      input.onchange = () => setting(k, opts[input.selectedIndex][0]);
+      const heads = [...new Set(opts.map(o => o[2]).filter(Boolean))];  // 셋째 값이 있으면 그 이름으로 묶는다
+      if (heads.length) { const all = [...input.options]; input.replaceChildren(...heads.map(n => { const v = el("optgroup", "", ...all.filter((_, i) => opts[i][2] === n)); v.label = n; return v; })); input.value = S[k]; }
+      input.onchange = () => setting(k, input.value === String(S[k]) ? S[k] : opts.find(o => String(o[0]) === input.value)[0]);
     } else { input = el("input"); input.type = "checkbox"; input.checked = S[k]; input.onchange = () => setting(k, input.checked); }
     nodes.push(el("label", "", el("span", name, ...(note ? [el("small", note)] : [])), input));
   }
