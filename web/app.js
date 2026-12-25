@@ -1635,7 +1635,7 @@ const MENUS = {
   Help: () => [["Controls and shortcuts", "", () => openPrefs("keys")], ["About", "", () => about("Playlists and analysis results are stored in the library folder next to the program.\n\nBeats and keys are estimates.\nFont: DejaVu Sans Mono")]],
 };
 function about(text) {
-  ask("Toneko 1.2", text);
+  ask("Toneko 1.2.1", text);
   const logo = new Image(44, 44);
   logo.src = "icon.svg"; logo.alt = ""; logo.style.cssText = "vertical-align:middle;margin-right:14px";
   $("ask").querySelector("h2").prepend(logo);
