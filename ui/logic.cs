@@ -34,12 +34,12 @@ class Ui : SynchronizationContext {   // 뒤에서 하던 일의 다음 차례�
     public override SynchronizationContext CreateCopy() { return this; }
 }
 [ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IPick {
-    [PreserveSig] int Show(IntPtr w); void a(); void b(); void c(); void d(); void e(); void SetOptions(int o); void GetOptions(out int o); void f(); void g(); void h(); void i(); void j(); void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string s); void k(); void l(); void GetResult([MarshalAs(UnmanagedType.IUnknown)] out object r); }
+    [PreserveSig] int Show(IntPtr w); void a(); void b(); void c(); void d(); void e(); void SetOptions(int o); void GetOptions(out int o); void f(); void g(); void h(); void i(); void j(); void j2(); void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string s); void k(); void l(); void GetResult([MarshalAs(UnmanagedType.IUnknown)] out object r); }
 [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IItem { void a(); void b(); void GetName(uint kind, [MarshalAs(UnmanagedType.LPWStr)] out string s); }
 
 // ---------- 재생과 목록. web\app.js와 같은 규칙이다 ----------
 partial class Full {
-    class Song { public string id = "", title = "", artist = "", album = "", albumArtist = "", track = "", disc = "", path = "", codec = "", profile = "", ext = "", rate = "", ch = ""; public double dur, kbps; public bool lossless; }
+    class Song { public string id = "", title = "", artist = "", album = "", albumArtist = "", track = "", disc = "", path = "", codec = "", profile = "", ext = "", rate = "", ch = ""; public double dur, kbps, bpm; public int key = -1; public bool lossless; public string Key { get { return key < 0 ? "—" : key < 12 ? KEYS[key] : RELMIN[key - 12] + "m"; } } public string Bpm { get { return bpm > 0 ? Math.Round(bpm).ToString(inv) : "—"; } } }
     class Track { public bool pending = true, isFix; public double dur, bpm, integ = double.NaN; public float[] beats = { 0, 1 }, m = { }, s = { }, kicks = { }; public byte[] wave = { }, lr = { }, lows = { }, highs = { }, dots = { }; public string key = "—", scale = "—", fix = ""; }
     class PlayList { public string id, name; public List<string> ids = new List<string>(); }
     class Job { public double pct; public bool bg, error; }
@@ -67,11 +67,12 @@ partial class Full {
     void Remember(string k, string v) { if (Recall(k) == v) return; keepsake[k] = v; if (home == null) return; try { File.WriteAllLines(home + "/ui.txt", keepsake.Select(p => p.Key + "=" + p.Value)); } catch (IOException) { } }
     void Setting(string k, object v) { set[k] = v; Read(); Wake(); Forget(SaveSettings()); }
     async Task SaveSettings() { var before = saving; var done = new TaskCompletionSource<int>(); saving = done.Task; await before; bool ok = true; try { await Ask("/api/settings", set); } catch (Exception) { ok = false; } done.SetResult(0); if (!ok) Toast("Couldn't save settings."); }
+    bool queued; void SaveSoon() { Wake(); if (!queued) { queued = true; Forget(SaveLast()); } } async Task SaveLast() { await saving; queued = false; await SaveSettings(); }   // 끄는 동안 잇달아 바뀌면 마지막 값만
     void Read() {
-        PPS = set.N("specSpeed", 165); vuMin = set.N("vuMin", -48); beatTail = set.B("beatTail", true); beatPulse = set.B("beatPulse", true); beatGlow = set.B("beatGlow", true); follow = set.B("follow", true); prefetch = set.B("prefetch", true); if (TopMost != set.B("onTop")) TopMost = set.B("onTop"); string t = set.S("theme"); if (t != "" && t != theme && THEMES.ContainsKey(t)) Theme(t);
+        PPS = set.N("specSpeed", 165); vuMin = set.N("vuMin", -48); beatTail = set.B("beatTail", true); pulse = Pulse_; if (pulse == "kick") Forget(LoadKicks()); beatGlow = set.B("beatGlow", true); follow = set.B("follow", true); prefetch = set.B("prefetch", true); if (TopMost != set.B("onTop")) TopMost = set.B("onTop"); string t = set.S("theme"); if (t != "" && t != theme && THEMES.ContainsKey(t)) Theme(t);
         var r = (set.S("specRange") == "" ? "20-20000" : set.S("specRange")).Split('-'); specLo = double.Parse(r[0], inv); specHi = double.Parse(r[1], inv); var c = set.L("cols"); userCols = c != null && c.Count == 4 && c.All(v => v is double) ? c.Select(v => (double)v).ToArray() : null;
     }
-    bool beatTail = true, beatPulse = true, beatGlow = true, follow = true, prefetch = true; double specLo = 20, specHi = 20000;
+    string pulse = "beat"; bool beatTail = true, beatGlow = true, follow = true, prefetch = true; double specLo = 20, specHi = 20000;
 
     // ---------- 소리. 엔진에 명령을 보내고, 돌아온 위치를 시계로 이어 지금 들리는 시점을 안다 ----------
     bool paused = true, ended, alive, started; int key, seq = -1, busy; string aId, aError, aNote; double aPos, aAt; Task line = Task.FromResult(0); Dictionary<string, J> want = new Dictionary<string, J>();
@@ -126,6 +127,15 @@ partial class Full {
         if (home == null) return; if (levOver || paused && !ended) { levAt = -1; return; } double t = Math.Max(0, Cur); if (levAt >= 0 && t <= levAt && levAt - t < 0.2) return;
         if (levAt < 0 || t < levAt) runs.Add(new[] { levAt = t < 0.3 ? 0 : t - 0.05, t, 0 }); var run = runs[runs.Count - 1]; run[1] = t; if (lev != null) Fold(run, levAt); levAt = t;
     }
+    // 박자 효과가 터지는 때: off, beat(박자마다), kick(킥마다). 1.5.0까지는 켜고 끄기만 했다
+    string Pulse_ { get { string p = set.S("pulse"); return p == "off" || p == "beat" || p == "kick" ? p : set.B("beatPulse", true) ? "beat" : "off"; } }
+    float[] hits_ = { }; string hitsOf; int hitTurn;   // 지금 곡의 킥: 시각(초), 세기(0~1)가 번갈아
+    async Task LoadKicks() { string id = songId; if (id == null || hitsOf == id) return; int turn = ++hitTurn; hitsOf = id; hits_ = new float[0]; var b = await Take("/library/" + id + "/kicks.bin"); if (turn != hitTurn) return; if (b == null) { hitsOf = null; return; } var f = new float[b.Length / 8 * 2]; Buffer.BlockCopy(b, 0, f, 0, f.Length * 4); hits_ = f; MarkKicks(); Wake(); }
+    void MarkKicks() {   // DOTS의 킥 표시: 가장 가까운 1/16박 칸
+        if (D == null || D.pending || hitsOf != songId || D.beats.Length < 2) return; var b = D.beats; int most = D.lr.Length; D.kicks = Enumerable.Range(0, hits_.Length / 2).Select(i => hits_[2 * i]).Where(t => t > b[0] - 0.05 && t < b[b.Length - 1]).Select(t => (float)Math.Floor(4 * BeatIn(t, b) + 0.5)).Where(v => v < most).Distinct().ToArray(); Fresh();
+    }
+    int HitAt(double t) { int a = 0, b = hits_.Length / 2; while (a < b) { int c = (a + b) / 2; if (hits_[2 * c] <= t) a = c + 1; else b = c; } return a - 1; }   // t까지 울린 마지막 킥. 없으면 -1
+    double Fade_ { get { return D != null && D.bpm > 0 ? Clamp(60 / D.bpm, 0.25, 0.6) : 0.4; } }   // 킥 하나가 퍼져 사라지는 시간. 한 박과 같다
     async Task LoadLevels(string id, int turn) { lev = null; LevReset(); var b = await Take("/library/" + id + "/levels.bin"); if (b == null || turn != loadTurn) return; var f = new float[b.Length / 4]; Buffer.BlockCopy(b, 0, f, 0, f.Length * 4); lev = f; foreach (var r in runs) Fold(r, r[0]); Wake(); }
 
     // ---------- 서버와 목록 ----------
@@ -135,15 +145,17 @@ partial class Full {
     List<Song> Known(IEnumerable<string> ids) { var r = new List<Song>(); Song s; foreach (var i in ids) if (lib.TryGetValue(i, out s)) r.Add(s); return r; } List<Song> Full_() { return Known(ListOf(view).ids); } List<Song> PlaySongs() { return Known(ListOf(playing).ids); }
     double MaxScroll { get { return Math.Max(0, songs.Count * ROW - LH); } }
     void ApplyView() { var words = filter.ToLowerInvariant().Split((char[])null, StringSplitOptions.RemoveEmptyEntries); songs = Full_(); if (words.Length > 0) songs = songs.FindAll(s => { string t = (s.title + "\n" + s.artist + "\n" + s.album + "\n" + s.path.Substring(s.path.LastIndexOf('\\') + 1)).ToLowerInvariant(); return words.All(w => t.Contains(w)); }); total = songs.Sum(s => s.dur); var ids = new HashSet<string>(songs.Select(s => s.id)); sel.IntersectWith(ids); if (cursor != null && !ids.Contains(cursor)) cursor = null; scroll = Clamp(scroll, 0, MaxScroll); Wake(); }
-    static Song ToSong(J s) { return new Song { id = s.S("id"), title = s.S("title"), artist = s.S("artist"), album = s.S("album"), albumArtist = s.S("albumArtist"), track = s.S("track"), disc = s.S("disc"), path = s.S("path"), codec = s.S("codec"), profile = s.S("profile"), ext = s.S("ext"), rate = s.S("rate"), ch = s.S("channels"), dur = s.N("dur"), kbps = s.N("kbps"), lossless = s.B("lossless") }; }
+    static Song ToSong(J s) { return new Song { id = s.S("id"), title = s.S("title"), artist = s.S("artist"), album = s.S("album"), albumArtist = s.S("albumArtist"), track = s.S("track"), disc = s.S("disc"), path = s.S("path"), codec = s.S("codec"), profile = s.S("profile"), ext = s.S("ext"), rate = s.S("rate"), ch = s.S("channels"), dur = s.N("dur"), kbps = s.N("kbps"), bpm = s.N("bpm"), key = s.ContainsKey("key") ? (int)s.N("key") : -1, lossless = s.B("lossless") }; }
+    double marks;   // 받아 둔 키와 BPM의 번호
     async Task<bool> Refresh(bool wait) {
-        J j = null; try { j = await Ask("/api/state?rev=" + rev + (wait ? "&tick=" + tick : "")); } catch (Exception) { } if (closing) return false; if (j == null) { Toast("Internal server stopped. Please restart Toneko.", 1e9); return false; } if (j.N("tick") < tick) return true; if (j.N("tick") != tick) Wake();
+        J j = null; try { j = await Ask("/api/state?rev=" + rev + "&marks=" + marks + (wait ? "&tick=" + tick : "")); } catch (Exception) { } if (closing) return false; if (j == null) { Toast("Internal server stopped. Please restart Toneko.", 1e9); return false; } if (j.N("tick") < tick) return true; if (j.N("tick") != tick) Wake();
         tick = j.N("tick"); jobs = j.O("jobs").ToDictionary(p => p.Key, p => { var v = (J)p.Value; return new Job { pct = v.N("pct"), bg = v.B("bg"), error = v.S("error") != "" }; });
         if (j.L("songs") != null) {
             lib = j.L("songs").Select(s => ToSong((J)s)).ToDictionary(s => s.id); lists = j.L("lists").Select(l => new PlayList { id = ((J)l).S("id"), name = ((J)l).S("name"), ids = ((J)l).L("ids").Cast<string>().ToList() }).ToList(); rev = j.N("rev");
             view = ListOf(view).id; if (ListOf(playing).id != playing) { playing = ListOf(playing).id; seat = 0; } queue.RemoveAll(i => !lib.ContainsKey(i)); history.RemoveAll(i => !lib.ContainsKey(i)); planned = null; ApplyView();
         }
-        var scan = j.O("scan"); bool over = scan.N("seq") > scanSeq; scanSeq = scan.N("seq"); scanBusy = scan.B("busy"); int dup = (int)scan.N("dup"), failed = (int)scan.N("failed"), added = (int)scan.N("added");
+        marks = j.N("marks"); if (j.ContainsKey("tags")) foreach (var p in j.O("tags")) { Song s; var v = (List<object>)p.Value; if (lib.TryGetValue(p.Key, out s)) { s.key = (int)(double)v[0]; s.bpm = (double)v[1]; } }
+        TakeRack(j.O("rack")); var scan = j.O("scan"); bool over = scan.N("seq") > scanSeq; scanSeq = scan.N("seq"); scanBusy = scan.B("busy"); int dup = (int)scan.N("dup"), failed = (int)scan.N("failed"), added = (int)scan.N("added");
         if (scanBusy) Toast("Reading " + scan.N("done") + " / " + scan.N("found"), 1500);
         else if (over) {
             string rest = (dup > 0 ? dup + " already in list" : "") + (dup > 0 && failed > 0 ? ", " : "") + (failed > 0 ? failed + " unreadable" : ""), first = scan.S("first"), into = scan.S("list"); Toast(scan.S("error") != "" ? "Couldn't add: " + scan.S("error") : added > 0 || rest != "" ? "Added " + Tracks(added) + (rest != "" ? " (" + rest + ")" : "") : "No music files found.", 6000);
@@ -190,11 +202,11 @@ partial class Full {
     void DropSpec() { raw = null; n = 0; env = null; heardAt = -1; peak = bass = bright = 0; foreach (var t in tiles.Values) Marshal.Release(t); tiles.Clear(); }
     async Task Show_(string id, int back) {
         int turn = ++loadTurn; Func<bool> here = () => turn == loadTurn; if (songId != null && songId != id && back != 1) { history.Add(songId); if (history.Count > 200) history.RemoveAt(0); } int turned = songId == null ? 0 : back == 1 ? -1 : 1;
-        D = new Track { dur = lib.ContainsKey(id) ? lib[id].dur : 0 }; songId = id; DropSpec(); Fresh(); Array.Clear(bars, 0, NB); Array.Clear(peaks, 0, NB); Wake(); SyncTitle(); played.Add(id); planned = null; Plan(); Forget(LoadLevels(id, turn)); Forget(LoadCover(id, turned, turn)); if (follow && view == playing && songs.Exists(v => v.id == id)) Select(id); Remember("song", id);
+        D = new Track { dur = lib.ContainsKey(id) ? lib[id].dur : 0 }; songId = id; DropSpec(); Fresh(); Array.Clear(bars, 0, NB); Array.Clear(peaks, 0, NB); Wake(); SyncTitle(); played.Add(id); planned = null; Plan(); Forget(LoadLevels(id, turn)); hitTurn++; hitsOf = null; if (pulse == "kick") Forget(LoadKicks()); Forget(LoadCover(id, turned, turn)); if (follow && view == playing && songs.Exists(v => v.id == id)) Select(id); Remember("song", id);
         var r = await Ask("/api/prepare", Obj("id", id, "start", true)); Func<bool> open = () => here() && !r.B("ready") && r.S("error") == "" && !r.B("cancelled"); while (open() && !r.B("playable")) r = await Ask("/api/prepare", Obj("id", id, "wait", "playable")); if (!here()) return;
         if (r.B("ready") || r.B("playable")) { D.dur = r.N("dur", D.dur); Forget(LoadSpec(id)); Wake(); } while (open()) r = await Ask("/api/prepare", Obj("id", id, "wait", "ready")); if (!here()) return;
-        if (!r.B("ready")) { Toast("Analysis failed: " + (r.S("error") != "" ? r.S("error") : "cancelled"), 8000); return; } var d = await GetData(id); if (!here()) return; if (d == null) { Toast("Analysis failed: unreadable result", 8000); return; } D = d; Fresh(); Wake();
-        if (!paused && prefetch) { string k = Follow(1); if (k != null && k != id) { Forget(Ask("/api/prepare", Obj("id", k, "start", true, "bg", true))); Forget(Take("/library/" + k + "/cover.jpg")); } }
+        if (!r.B("ready")) { Toast("Analysis failed: " + (r.S("error") != "" ? r.S("error") : "cancelled"), 8000); return; } var d = await GetData(id); if (!here()) return; if (d == null) { Toast("Analysis failed: unreadable result", 8000); return; } D = d; Fresh(); Wake(); Forget(LoadKicks()); MarkKicks();
+        if (!paused && prefetch) { string k = Follow(1); if (k != null && k != id) { Forget(Ask("/api/prepare", Obj("id", k, "start", true, "bg", true))); Forget(Take("/library/" + k + "/cover.jpg")); Forget(Take("/library/" + k + "/kicks.bin?ahead")); } }
     }
     async Task LoadSpec(string id) { var b = await Take("/library/" + id + "/spec.bin"); if (b == null) return; var e = await Task.Run(() => Envelopes(b, b.Length / SB)); if (id != songId) return; DropSpec(); raw = b; n = b.Length / SB; env = e; Wake(); }
     async Task LoadCover(string id, int dir, int turn) { if (coverOf == id) return; var b = await Take("/library/" + id + "/cover.jpg"); if (turn != loadTurn || coverOf == id) return; coverData = b != null && b.Length > 0 ? b : null; coverOf = id; CoverBrush(); spinAt = Ms(); spinDir = dir; Wake(600); }
@@ -204,7 +216,7 @@ partial class Full {
     static Track Read(byte[] b) {
         var j = (J)J.Parse(Encoding.UTF8.GetString(b)); var u = j.O("lufs"); object i; var d = new Track { pending = false, dur = j.N("dur"), bpm = j.N("bpm"), beats = Fl(j.L("beats"), 0), m = Fl(u.L("m"), -70), s = Fl(u.L("s"), -70), integ = u.TryGetValue("i", out i) && i is double ? (double)i : double.NaN };
         d.wave = Convert.FromBase64String(j.S("wave")); d.dots = Convert.FromBase64String(j.S("dots")); d.lr = Convert.FromBase64String(j.S("lr")); d.lows = Convert.FromBase64String(j.S("lows")); d.highs = Convert.FromBase64String(j.S("highs"));
-        d.kicks = j.L("drums").Cast<List<object>>().Where(v => v[1] is bool ? (bool)v[1] : v[1] is double && (double)v[1] != 0).Select(v => (float)(double)v[0]).ToArray(); var f = j.L("fix"); if (f != null) { d.fix = f[0] + "," + f[1]; d.isFix = (double)f[0] != 0 || (double)f[1] != 0; }
+        var f = j.L("fix"); if (f != null) { d.fix = f[0] + "," + f[1]; d.isFix = (double)f[0] != 0 || (double)f[1] != 0; }
         var keys = j.L("keys").Cast<List<object>>().ToList(); var sum = new double[12, 2]; Func<double, double> at = v => TimeAt(v, d.beats); for (int k = 0; k < keys.Count; k++) { object min = keys[k][2]; sum[(int)(double)keys[k][1], min is bool && (bool)min || min is double && (double)min != 0 ? 1 : 0] += at(k + 1 < keys.Count ? (double)keys[k + 1][0] : d.beats.Length - 1) - at((double)keys[k][0]); }
         int top = 0; for (int k = 1; k < 12; k++) if (sum[k, 0] + sum[k, 1] > sum[top, 0] + sum[top, 1]) top = k; bool minor = sum[top, 1] > sum[top, 0]; d.key = (minor ? RELMIN : KEYS)[top]; d.scale = minor ? "minor" : "major"; return d;
     }
@@ -217,21 +229,21 @@ partial class Full {
         var before = fixing; var done = new TaskCompletionSource<int>(); fixing = done.Task; await before;
         try {
             if (D == null || D.pending) { Toast(D != null ? "Please wait until the analysis is done." : "Play a track first."); return; } string id = songId; var r = await Ask("/api/beats", Obj("id", id, "op", op)); if (r.S("error") != "") { Toast(r.S("error")); return; }
-            if (songId == id && !D.pending) { var f = r.L("fix"); D = Regrid(D, Fl(r.L("beats"), 0)); D.fix = f[0] + "," + f[1]; D.isFix = (double)f[0] != 0 || (double)f[1] != 0; D.bpm = r.N("bpm"); Fresh(); } Toast(FIXED[op] + " · " + r.N("bpm").ToString(inv) + " BPM · saved for this track"); int turn = ++fixTurn; Forget(Later(id, turn));
+            if (songId == id && !D.pending) { var f = r.L("fix"); D = Regrid(D, Fl(r.L("beats"), 0)); D.fix = f[0] + "," + f[1]; D.isFix = (double)f[0] != 0 || (double)f[1] != 0; D.bpm = r.N("bpm"); Fresh(); MarkKicks(); } Toast(FIXED[op] + " · " + r.N("bpm").ToString(inv) + " BPM · saved for this track"); int turn = ++fixTurn; Forget(Later(id, turn));
         } catch (WebException e) { Toast("Couldn't change beats: " + e.Message); } finally { done.SetResult(0); }
     }
     async Task Later(string id, int turn) {
         await Task.Delay(1200); if (turn != fixTurn) return;
         for (;;) {
             var r = await Ask("/api/prepare", Obj("id", id, "start", true, "bg", true)); while (!r.B("ready") && r.S("error") == "" && !r.B("cancelled")) r = await Ask("/api/prepare", Obj("id", id, "wait", "ready")); if (r.S("error") != "") { Toast("Analysis failed: " + r.S("error"), 8000); return; } if (songId != id || D.pending) return; if (r.B("cancelled")) continue;
-            var d = await GetData(id); if (d != null && songId == id && !D.pending && d.fix == D.fix) { D = d; Fresh(); Wake(); } return;
+            var d = await GetData(id); if (d != null && songId == id && !D.pending && d.fix == D.fix) { D = d; Fresh(); MarkKicks(); Wake(); } return;
         }
     }
     static double BeatIn(double t, float[] b) { int a = Array.BinarySearch(b, (float)t); if (a < 0) a = ~a - 1; a = (int)Clamp(a, 0, b.Length - 2); return a + Clamp((t - b[a]) / (b[a + 1] - b[a]), 0, 1); }
     static Track Regrid(Track d, float[] b) {   // 박 번호로 적힌 결과를 시각 기준으로 새 박자에 옮긴다
         var old = d.beats; int most = old.Length * 4 - 5, len = (b.Length - 1) * 4; var src = new int[len]; for (int j = 0; j < len; j++) src[j] = (int)Clamp(Math.Floor(4 * BeatIn(TimeAt((j + 0.5) / 4, b), old)), 0, most); Func<byte[], byte[]> pick = a => src.Select(i => i < a.Length ? a[i] : (byte)0).ToArray();
         var dots = new byte[len * 26]; for (int j = 0; j < len; j++) if (src[j] * 26 + 26 <= d.dots.Length) Array.Copy(d.dots, src[j] * 26, dots, j * 26, 26);
-        return new Track { pending = false, dur = d.dur, integ = d.integ, m = d.m, s = d.s, wave = d.wave, key = d.key, scale = d.scale, beats = b, dots = dots, lr = pick(d.lr), lows = pick(d.lows), highs = pick(d.highs), kicks = d.kicks.Select(v => (float)Math.Floor(4 * BeatIn(TimeAt(v / 4, old), b) + 0.5)).ToArray() };
+        return new Track { pending = false, dur = d.dur, integ = d.integ, m = d.m, s = d.s, wave = d.wave, key = d.key, scale = d.scale, beats = b, dots = dots, lr = pick(d.lr), lows = pick(d.lows), highs = pick(d.highs) };
     }
 
     // ---------- 재생 순서 ----------
@@ -276,7 +288,8 @@ partial class Full {
     void SortBy(string k, int dir = 0) {
         if (dir == 0) dir = sortKey == k ? -sortDir : 1; Comparison<string> c = (a, b) => StrCmpLogicalW(a, b); Func<string, string> end = s => s == "" ? "\uffff" : s; Comparison<Song> f = null;
         if (k == "title") f = (a, b) => c(a.title, b.title); if (k == "artist") f = (a, b) => { int q = c(end(a.artist), end(b.artist)); if (q == 0) q = c(a.album, b.album); return q != 0 ? q : c(a.track, b.track); }; if (k == "album") f = (a, b) => { int q = c(end(a.album), end(b.album)); if (q == 0) q = c(a.disc, b.disc); return q != 0 ? q : c(a.track, b.track); };
-        if (k == "dur") f = (a, b) => a.dur.CompareTo(b.dur); if (k == "ext") f = (a, b) => c(a.ext, b.ext); if (k == "kbps") f = (a, b) => a.kbps.CompareTo(b.kbps); if (k == "path") f = (a, b) => c(a.path, b.path); sortKey = k; sortDir = dir; Forget(SetOrder(Full_().OrderBy(s => s, new By { f = (a, b) => dir * f(a, b) })));
+        if (k == "dur") f = (a, b) => a.dur.CompareTo(b.dur); if (k == "ext") f = (a, b) => c(a.ext, b.ext); if (k == "kbps") f = (a, b) => a.kbps.CompareTo(b.kbps); if (k == "key" || k == "bpm") { Func<Song, double> v = s => k == "bpm" ? s.bpm : s.key < 0 ? 0 : 1 + s.key % 12 * 2 + s.key / 12; f = (a, b) => v(a) > 0 != v(b) > 0 ? (v(a) > 0 ? -dir : dir) : v(a).CompareTo(v(b)); }   // 아직 모르는 곡은 언제나 끝에
+        if (k == "path") f = (a, b) => c(a.path, b.path); sortKey = k; sortDir = dir; Forget(SetOrder(Full_().OrderBy(s => s, new By { f = (a, b) => dir * f(a, b) })));
     }
     void ShuffleList() { sortKey = null; Forget(SetOrder(Full_().OrderBy(s => dice.Next()).ToList(), "List shuffled")); }
     void RemoveDuplicates() { var seen = new HashSet<string>(); var gone = new HashSet<string>(Full_().Where(s => !seen.Add((s.title + "\n" + s.artist + "\n" + Math.Round(s.dur)).ToLowerInvariant())).Select(s => s.id)); if (gone.Count > 0) Forget(RemoveSongs(gone)); else Toast("No duplicates found."); }
@@ -343,7 +356,8 @@ partial class Full {
     class MI { public string label, key = ""; public Action fn; public bool check, off, sep, head; public Func<List<MI>> sub; public string drop; }
     MI M(string id, bool off = false, bool check = false) { return new MI { label = ACT[id].name, key = ShowKey(KeyOf(id)), fn = ACT[id].fn, off = off, check = check }; } static MI M(string label, Action fn, bool off = false, bool check = false, Func<List<MI>> sub = null) { return new MI { label = label, fn = fn, off = off, check = check, sub = sub }; } static readonly MI SEP = new MI { sep = true };
     static readonly string[] HEADS = { "File", "Edit", "View", "Playback", "Settings", "Help" };
-    List<MI> SortItems() { var r = new List<MI>(); foreach (var p in new[] { "Title|title", "Artist|artist", "Album|album", "Length|dur", "Extension|ext", "Bitrate|kbps", "Folder / file path|path" }) { var q = p.Split('|'); r.Add(M(q[0], () => SortBy(q[1], 1))); } r.Add(SEP); r.Add(M("Reverse", () => { sortKey = null; var f = Full_(); f.Reverse(); Forget(SetOrder(f)); })); r.Add(M("Randomize", ShuffleList)); return r; }
+    List<MI> SortItems() { var r = new List<MI>(); foreach (var p in new[] { "Title|title", "Artist|artist", "Album|album", "Length|dur", "Key|key", "BPM|bpm", "Extension|ext", "Bitrate|kbps", "Folder / file path|path" }) { var q = p.Split('|'); r.Add(M(q[0], () => SortBy(q[1], 1))); } r.Add(SEP); r.Add(M("Reverse", () => { sortKey = null; var f = Full_(); f.Reverse(); Forget(SetOrder(f)); })); r.Add(M("Randomize", ShuffleList)); return r; }
+    bool FileCols { get { return set.S("listCols") == "file"; } } List<MI> ColumnItems() { return new List<MI> { M("Key · BPM", () => Setting("listCols", "key"), false, !FileCols), M("Extension · Bitrate", () => Setting("listCols", "file"), false, FileCols) }; }
     List<MI> BeatItems() { bool o = D == null || D.pending; return new List<MI> { M("beatEarlier", o), M("beatLater", o), M("fineEarlier", o), M("fineLater", o), SEP, M("tempoHalf", o), M("tempoDouble", o), SEP, M("beatReset", o || !D.isFix) }; }
     List<MI> ListMenu() { var r = lists.Select(l => M(l.name + "  (" + l.ids.Count + ")", () => ShowList(l.id), false, l.id == view)).ToList(); r.Add(SEP); r.Add(M("newList")); r.Add(M("Rename", () => Forget(RenameList()))); r.Add(M("removeList", lists.Count < 2)); return r; }
     List<MI> MenuOf(string name) {

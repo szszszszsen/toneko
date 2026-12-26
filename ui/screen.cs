@@ -328,6 +328,7 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
     void Image_(IntPtr bmp, F4 to, F4 from) { V.F<DBmp>(rt, 26)(rt, bmp, ref to, 1, 1, &from); }
 
     // ---------- 06 BEAT ----------
+    void Pulse(double q, double power) { double left = 1 - q, o = 1 - left * left, w = 1 + 4 * left * power, a = left * power * lines; Glow(132 + o * 104, 0, 7, "pink", w, 0.6 * a); ArcLine(132 + o * 104, 0, 7, "pink", w, 0.5 * a, false); }   // 커버에서 퍼지는 고리. q: 0에서 시작해 1이면 사라진다
     double BeatAt(double t) { return BeatIn(t, beats); }
     double lines = 1, dt;
     // 세 줄로 쌓은 이름. 커버가 없는 곡에서 쓴다
@@ -353,7 +354,7 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
         if (live) {
             lines = Clamp(lines + (paused ? -dt : dt) / 0.2, 0, 1);
             if (lines > 0 && on) {
-                double q = beat % 1, left = 1 - q, o = 1 - left * left, w = 1 + 4 * left; if (beatPulse) { Glow(132 + o * 104, 0, 7, "pink", w, 0.6 * left * lines); ArcLine(132 + o * 104, 0, 7, "pink", w, 0.5 * left * lines, false); }
+                if (pulse == "beat") Pulse(beat % 1, 1); else if (pulse == "kick") for (int k = HitAt(T); k >= 0 && T - hits_[2 * k] < Fade_; k--) Pulse((T - hits_[2 * k]) / Fade_, hits_[2 * k + 1]);
                 double top = -PI / 2, end = top + beat % 4 * PI / 2; string ink = BEATINK[K], halo = HALOK[K]; Glow(236, top, end, halo, 5, lines);
                 if (K == RESPECT) { if (end > top) { V.F<SetF>(inkBrush, 4)(inkBrush, (float)lines); Stroke(p => p.Arc(CX, CY, 236, top, end), inkBrush, 5, round); } } else if (beatTail) { ArcLine(236, top, end, halo, 5, 0.45 * lines, true); Tail(beat, end); } else ArcLine(236, top, end, ink, 5, lines, true);
                 if (beatTail) { var tip = Polar(end, 236); Note_(tip.x, tip.y); }
@@ -384,10 +385,10 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
     void DrawList() {
         Head("01", "PLAYLIST", GM, 80 + PT);
         if (lists.Count > 0) { string name = Fit(ListOf(view).name, 150, 13) + " ▾"; double nw = Wide(name, 13); Txt(name, MR, 80 + PT, 13, Ink("gray"), false, 0, 2); if (view != playing && songId != null) Dot(MR - nw - 10, 76 + PT, 3, Ink("teal")); nameX = MR - 4 - nw; nameW = nw + 10; Hit_(nameX, 62 + PT, nameW, 26, (a, b) => ShowMenu(ux, uy, ListMenu(), 0, 0)); }
-        double[] E = Edges(), cols = { E[2] - 14, E[3] - 14, MR - 12 }; double x = LX, y = LY, w = LWD, h = LH, AX = E[0] + 7, AR = E[1], hy = 108 + PT;
-        if (K == ARCADE) { string[] tabs = { "title", "artist", "dur", "ext", "kbps" }; double[] b = { x, E[0], E[1], E[2], E[3], MR }; for (int i = 0; i < 5; i++) Tab_(b[i] + (i > 0 ? 1.5 : 0), 94 + PT, b[i + 1] - (i < 4 ? 1.5 : 0), sortKey == tabs[i]); }
+        double[] E = Edges(), cols = { E[2] - 14, E[3] - 14, MR - 12 }; double x = LX, y = LY, w = LWD, h = LH, AX = E[0] + 7, AR = E[1], hy = 108 + PT; bool files = FileCols;
+        if (K == ARCADE) { string[] tabs = { "title", "artist", "dur", files ? "ext" : "key", files ? "kbps" : "bpm" }; double[] b = { x, E[0], E[1], E[2], E[3], MR }; for (int i = 0; i < 5; i++) Tab_(b[i] + (i > 0 ? 1.5 : 0), 94 + PT, b[i + 1] - (i < 4 ? 1.5 : 0), sortKey == tabs[i]); }
         Action<string, string, double, int, double, double> head = (t, k, tx, align, hx, hw) => { bool on = sortKey == k; Txt(t + (on ? sortDir > 0 ? " ▴" : " ▾" : ""), tx, hy, 11, Ink(K == ARCADE ? on ? "#04222a" : "#d2eaf6" : on ? "mark" : "gray"), false, 1, align); if (songs.Count > 1) Hit_(hx, 94 + PT, hw, 22, (a, b) => SortBy(k)); };
-        head("TITLE", "title", x + 30, 0, x + 24, 58); head("ARTIST", "artist", AX, 0, AX - 6, Math.Min(80, AR - AX)); head("TIME", "dur", cols[0], 2, cols[0] - 50, 56); head("EXT", "ext", cols[1], 2, cols[1] - 46, 52); head("KBPS", "kbps", cols[2], 2, cols[2] - 66, 72);
+        head("TITLE", "title", x + 30, 0, x + 24, 58); head("ARTIST", "artist", AX, 0, AX - 6, Math.Min(80, AR - AX)); head("TIME", "dur", cols[0], 2, cols[0] - 50, 56); head(files ? "EXT" : "KEY", files ? "ext" : "key", cols[1], 2, cols[1] - 46, 52); head(files ? "KBPS" : "BPM", files ? "kbps" : "bpm", cols[2], 2, cols[2] - 66, 72);
         for (int i = 0; i < 4; i++) { int k = i; double ex = E[i]; bool on = sizing >= 0 ? sizing == i : dragging == null && moving == null && boxing == null && mx >= ex - 6 && mx <= ex + 6 && my >= 92 + PT && my <= 116 + PT; Hit_(ex - 6, 92 + PT, 12, 24, (a, b) => DragEdge(k, a), true).edge = true; if (on) Line(ex, 97 + PT, ex, sizing >= 0 ? y + h : 112 + PT, Ink("sd"), 1.4); }
         Line(x, y - 4, x + w, y - 4, Ink("line"), 1.4); double m = MaxScroll; scroll = Clamp(scroll, 0, m);
         Clip(x - 1, y, w + 2, h, () => {
@@ -400,7 +401,7 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
                 Txt(Fit(r.title, (r.artist != "" ? AX - 14 : AR) - x - 30, 13, on), x + 30, ty, 13, Ink(ink), on); if (r.artist != "") Txt(Fit(r.artist, AR - AX, 12), AX, ty, 12, Ink(dim)); Txt(r.dur > 0 ? Fmt(r.dur) : "—", cols[0], ty, 12, Ink(ink), false, 0, 2);
                 if (j != null && j.error) Txt("FAILED", cols[2], ty, 12, Ink(on ? "on" : "mark"), false, 0, 2);
                 else if (j != null && !j.bg) { double bx = E[2] + 14, bw = MR - 48 - bx; Rect(bx, ry_ + 10, bw, 3, on ? Ink("on", 0.4) : Ink("faint")); Rect(bx, ry_ + 10, bw * j.pct / 100, 3, Ink(on ? "on" : "teal")); Txt(j.pct + "%", cols[2], ty, 11, Ink(dim), false, 0, 2); }
-                else { Txt(r.ext, cols[1], ty, 12, Ink(dim), false, 0, 2); Txt(r.kbps > 0 ? r.kbps.ToString(inv) : "—", cols[2], ty, 12, Ink(dim), false, 0, 2); }
+                else { Txt(files ? r.ext : r.Key, cols[1], ty, 12, Ink(dim), false, 0, 2); Txt(!files ? r.Bpm : r.kbps > 0 ? r.kbps.ToString(inv) : "—", cols[2], ty, 12, Ink(dim), false, 0, 2); }
             }
             if (boxing != null && boxing.on) { double a = Clamp(boxing.y - scroll, y, y + h), z = Clamp(boxing.to - scroll, y, y + h), l = Clamp(Math.Min(boxing.x, mx), x, x + w), q = Clamp(Math.Max(boxing.x, mx), x, x + w); Rect(l, Math.Min(a, z), q - l, Math.Abs(z - a), Ink("teal", 0.18)); Frame(l + 0.5, Math.Min(a, z) + 0.5, Math.Max(0, q - l - 1), Math.Max(0, Math.Abs(z - a) - 1), Ink("teal"), 1); }
             int gap = moving != null ? moving.at : dropAt; if (gap >= 0) Rect(x, Clamp(y + gap * ROW - scroll - 1.5, y, y + h - 3), w, 3, Ink("teal"));
@@ -674,12 +675,12 @@ static double Db(double v, int i) { return v / 255 * 75 - 85 - 3 * Math.Log(HZ(i
     }
     void Up(MouseEventArgs e) {
         Point_(e); if (dragged != null) { dragged = null; return; } if (menuDown) { menuDown = false; int l = MenuAt(ux, uy); if (l >= 0 && e.Button == MouseButtons.Left) { menus[l].on = ItemAt(menus[l], ux, uy); if (menus[l].on >= 0) Choose(l); } return; }
-        if (dlg != null) { DlgUp(e); return; } if (e.Button == MouseButtons.Right) { if (InList(mx, my) && (ModifierKeys & (Keys.Shift | Keys.Control)) == 0) { int i = RowAt(my); ShowMenu(ux, uy, RowMenu(i >= 0 && i < songs.Count ? songs[i] : null), 0, 0); } return; } if (e.Button != MouseButtons.Left) return;
+        if (dlg != null) { DlgUp(e); return; } if (e.Button == MouseButtons.Right) { if (InList(mx, my) && (ModifierKeys & (Keys.Shift | Keys.Control)) == 0) { int i = RowAt(my); ShowMenu(ux, uy, RowMenu(i >= 0 && i < songs.Count ? songs[i] : null), 0, 0); } else if (mx >= LX && mx <= LX + LWD && my >= 92 + PT && my <= 116 + PT) ShowMenu(ux, uy, ColumnItems(), 0, 0); return; } if (e.Button != MouseButtons.Left) return;
         dragging = null; held = null; EndSizing(true); var m = moving; bool box = boxing != null; EndDrag(); var d = downHit; downHit = null; if (d != null && !d.drag) { var h = Under(mx, my); if (h != null && !h.drag && h.id == d.id && h.x == d.x) h.fn(mx, my); Wake(); return; }
         if (m == null) return; if (!m.on) { if (m.plain) Select(m.id); return; } if (m.to != null) { string to = m.to == "" ? null : m.to; var p = Picked(); BeginInvoke((Action)(() => Forget(SendTo(to, p, m.copy)))); return; } if (m.at >= 0) Reorder(m.at);
     }
     void Twice(MouseEventArgs e) { if (e.Button != MouseButtons.Left) return; Point_(e); if (menuDown || dlg != null) return; if (!InList(mx, my)) { var h = Under(mx, my); if (h != null && h.edge) { dragging = null; sizing = -1; Setting("cols", null); } return; } int i = RowAt(my); if (i >= 0 && i < songs.Count && (ModifierKeys & (Keys.Shift | Keys.Control)) == 0) PlayRow(songs[i].id); }
-    void Wheel_(MouseEventArgs e) { Point_(e); double d = -e.Delta / 120.0; HideTip(); int l = MenuAt(ux, uy); if (l >= 0) { var q = menus[l]; q.scroll = Clamp(q.scroll + d * 100, 0, Math.Max(0, q.all - InMenu(q))); return; } if (dlg != null) { if (menus.Count == 0) dlg.scroll += d * 100; return; } if (InList(Math.Min(mx, LX + LWD), my) && mx > LX && mx < LX + LWD + 14) { scroll = Clamp(scroll + d * ROW * 3, 0, MaxScroll); if (boxing != null && boxing.on) { boxing.to = my + scroll; BoxPick(); } } else if (my > 950 + LB && my < 1000 + LB && mx > 385 && mx < LR + 12) SetVolume(volume - Math.Sign(d) * 4); }
+    void Wheel_(MouseEventArgs e) { Point_(e); double d = -e.Delta / 120.0; HideTip(); int l = MenuAt(ux, uy); if (l >= 0) { var q = menus[l]; q.scroll = Clamp(q.scroll + d * 100, 0, Math.Max(0, q.all - InMenu(q))); return; } if (dlg != null) { if (menus.Count == 0 && dragging == null) dlg.scroll += d * 100; return; } if (InList(Math.Min(mx, LX + LWD), my) && mx > LX && mx < LX + LWD + 14) { scroll = Clamp(scroll + d * ROW * 3, 0, MaxScroll); if (boxing != null && boxing.on) { boxing.to = my + scroll; BoxPick(); } } else if (my > 950 + LB && my < 1000 + LB && mx > 385 && mx < LR + 12) SetVolume(volume - Math.Sign(d) * 4); }
     void BoxPick() { double a = Math.Min(boxing.y, boxing.to) - LY, z = Math.Max(boxing.y, boxing.to) - LY; sel = new HashSet<string>(boxing.keep); string first = null, last = null; for (int i = 0; i < songs.Count; i++) if ((i + 1) * ROW > a && i * ROW < z) { sel.Add(songs[i].id); first = first ?? songs[i].id; last = songs[i].id; } if (first != null) cursor = anchor = boxing.to < boxing.y ? first : last; }
     void TrackDrag() {   // 지금 커서 자리에 놓으면 어떻게 되는지 정한다
         var m = moving; if (px < 0 || py < 0 || px >= W || py >= H) { DragOut(); return; } int l = MenuAt(ux, uy); bool name = mx >= nameX && mx <= nameX + nameW && my >= 62 + PT && my <= 88 + PT, listed = menus.Count > 0 && menus[0].items.Exists(v => v.drop != null); m.to = m.toName = null; m.at = -1;
@@ -715,7 +716,7 @@ static double Db(double v, int i) { return v / 255 * 75 - 85 - 3 * Math.Log(HZ(i
     void Paint_() {
         double t = Ms(); if (message != "" && t > toastAt) { message = ""; dirty = true; } if (t < awake) dirty = true; T = D == null ? 0 : Clamp(Cur, 0, dur); double beat = Ready ? Math.Min(BeatAt(T), beats.Length - 1.001) : 0; DragScroll();
         if (dirty) { dirty = false; hits.Clear(); isStill = true; live = false; rt = still; V.F<Do0>(rt, 48)(rt); Clear("bg"); if (K > 0) Stage(); Base(); Panels(beat); DrawTop(); DrawNext(); DrawMeta(); DrawBeatFix(); V.Ok(V.F<EndD>(rt, 49)(rt, null, null)); rt = win; isStill = false; Plan(); }
-        isStill = false; live = true; V.F<Do0>(rt, 48)(rt); Clear("bg"); Set(new M32(1, 0, 0, 1, 0, 0)); var all = new F4(0, 0, W, H); V.F<DBmp>(rt, 26)(rt, stillBmp, ref all, 1, 0, null); Base(); if (K > 0 && beatPulse && Ready && !paused) BeatLight(beat); Panels(beat); Over_(); V.Ok(V.F<EndD>(rt, 49)(rt, null, null)); live = false;
+        isStill = false; live = true; V.F<Do0>(rt, 48)(rt); Clear("bg"); Set(new M32(1, 0, 0, 1, 0, 0)); var all = new F4(0, 0, W, H); V.F<DBmp>(rt, 26)(rt, stillBmp, ref all, 1, 0, null); Base(); if (K > 0 && Ready && !paused) { if (pulse == "beat") BeatLight(Math.Floor(beat), beat % 1, 1); else if (pulse == "kick") { int k = HitAt(T); if (k >= 0) BeatLight(Math.Floor(BeatAt(hits_[2 * k]) + 0.25), (T - hits_[2 * k]) / Fade_, hits_[2 * k + 1]); } } Panels(beat); Over_(); V.Ok(V.F<EndD>(rt, 49)(rt, null, null)); live = false;
     }
     System.Windows.Forms.Timer modal; double drawnAt; bool drawing; int modals;
     void Modal(Action f) { modals++; modal.Start(); try { f(); } finally { if (--modals == 0) modal.Stop(); dirty = true; } }   // 다른 창이 떠 있거나 창을 끄는 동안에도 화면은 움직인다

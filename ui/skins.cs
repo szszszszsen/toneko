@@ -200,12 +200,11 @@ unsafe partial class Full {
     void Mark(double x, double y, double r, double d) { Dot(x, y - r, d, Ink("#19d69a")); Dot(x + r, y, d, Ink("#19d69a")); Dot(x, y + r, d, Ink("#19d69a")); Dot(x - r, y, d, Ink("#19d69a")); }
 
     // ---------- 박자에 맞춘 빛 ----------
-    void BeatLight(double b) {
-        double f = b % 1;
-        if (K == ARCADE && lampBmp != IntPtr.Zero) { Set(new M32(1, 0, 0, 1, 0, 0)); var z = new F4(0, 0, W, LampH); V.F<DBmp>(rt, 26)(rt, lampBmp, ref z, (float)Math.Exp(-3 * f), 0, null); Base(); }
-        if (K == MUSE) { double x = LR + 18, y = 60; Fill(w => { w.L(x - 52, y + 34); w.L(x, y + 34); w.L(x, y + 86); }, Ink("#ff4a55", 0.9 * Math.Exp(-4 * f))); }
+    void BeatLight(double b, double f, double power) {   // b: 몇 번째 박, f: 터진 뒤 지난 박, power: 세기
+        if (K == ARCADE && lampBmp != IntPtr.Zero) { Set(new M32(1, 0, 0, 1, 0, 0)); var z = new F4(0, 0, W, LampH); V.F<DBmp>(rt, 26)(rt, lampBmp, ref z, (float)(power * Math.Exp(-3 * f)), 0, null); Base(); }
+        if (K == MUSE) { double x = LR + 18, y = 60; Fill(w => { w.L(x - 52, y + 34); w.L(x, y + 34); w.L(x, y + 86); }, Ink("#ff4a55", 0.9 * power * Math.Exp(-4 * f))); }
         if (K == RESPECT) {   // 박자마다 판정선의 네 자리 중 하나가 짧게 빛난다
-            double lane = (LW + 36) / 4, x = GL - 18 + lane * (Math.Floor(b) % 4 + 0.5), y = JUDGE + LB + 1.5; if (glowBrush == IntPtr.Zero) glowBrush = Radial(0, 0, 62, new[] { 0, 0.4, 1 }, "#ffffff", "#ffe3a0cc", "#ff6a5a00"); V.F<SetF>(glowBrush, 4)(glowBrush, (float)Math.Exp(-4 * f));
+            double lane = (LW + 36) / 4, x = GL - 18 + lane * (b % 4 + 0.5), y = JUDGE + LB + 1.5; if (glowBrush == IntPtr.Zero) glowBrush = Radial(0, 0, 62, new[] { 0, 0.4, 1 }, "#ffffff", "#ffe3a0cc", "#ff6a5a00"); V.F<SetF>(glowBrush, 4)(glowBrush, (float)(power * Math.Exp(-4 * f)));
             Set(new M32(scale, 0, 0, scale * 0.13, ox + x * scale, oy + y * scale)); IntPtr dc = Context(rt); if (dc != IntPtr.Zero) V.F<SetI>(dc, 78)(dc, 2); Dot(0, 0, 62, glowBrush); if (dc != IntPtr.Zero) V.F<SetI>(dc, 78)(dc, 0); Base();
         }
     }

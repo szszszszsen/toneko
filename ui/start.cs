@@ -1,6 +1,6 @@
 // 켜기와 끄기, 한 번만 실행하기, 미디어 키, 1.3까지 쓰던 기억 옮겨 오기
 using System; using System.Linq; using System.Net; using System.Threading; using System.Threading.Tasks; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.Drawing.Imaging; using System.Globalization; using System.IO; using System.Reflection; using System.Runtime.InteropServices; using System.Text; using System.Windows.Forms;
-[assembly: AssemblyTitle("Toneko")] [assembly: AssemblyProduct("Toneko")] [assembly: AssemblyCompany("senjou")] [assembly: AssemblyVersion("1.4.0.0")] [assembly: AssemblyFileVersion("1.4.0.0")] [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.7.2")]
+[assembly: AssemblyTitle("Toneko")] [assembly: AssemblyProduct("Toneko")] [assembly: AssemblyCompany("senjou")] [assembly: AssemblyVersion("1.6.0.0")] [assembly: AssemblyFileVersion("1.6.0.0")] [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.7.2")]
 partial class Full {
     // ---------- 엔진 띄우기 ----------
     static int FreePort() { var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0); l.Start(); int p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
