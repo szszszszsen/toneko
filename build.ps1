@@ -4,19 +4,25 @@ Set-Location $PSScriptRoot
 $env:PYTHONUTF8 = "1"
 $work = Join-Path $env:TEMP "toneko-build"
 # 아이콘만 바뀌면 예전 exe를 다시 쓰므로, exe는 항상 새로 만들게 한다
-Remove-Item "$work\work\Toneko\EXE-00.toc" -Force -ErrorAction SilentlyContinue
+Remove-Item "$work\work\Toneko Engine\EXE-00.toc" -Force -ErrorAction SilentlyContinue
 # 소리를 내보내는 부분(output.cs)과 미디어 키(controls.cs). Windows에 들어 있는 C# 컴파일러로 만든다
 $net = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"; $meta = "$env:WINDIR\System32\WinMetadata"
 & "$net\csc.exe" /nologo /target:library /optimize+ /unsafe /platform:x64 /out:output.dll "/r:$meta\Windows.Foundation.winmd" "/r:$meta\Windows.Media.winmd" `
   "/r:$net\System.Runtime.dll" "/r:$net\System.Runtime.InteropServices.WindowsRuntime.dll" "/r:$net\System.Runtime.WindowsRuntime.dll" output.cs controls.cs
 if ($LASTEXITCODE) { throw "output.dll build failed" }
-uv run pyinstaller app.py --name Toneko --icon "$PSScriptRoot\icon.ico" --noconfirm --windowed --log-level WARN `
+# 창과 화면
+New-Item -ItemType Directory -Force "$PSScriptRoot\Toneko\files" | Out-Null
+& "$net\csc.exe" /nologo /target:winexe /optimize+ /unsafe /platform:x64 /utf8output "/nowarn:0108,0162,0649,0169,0414" /out:Toneko\Toneko.exe /win32icon:icon.ico "/resource:icon.ico,icon.ico" `
+  /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll "/r:$meta\Windows.Foundation.winmd" "/r:$meta\Windows.Media.winmd" `
+  "/r:$net\System.Runtime.dll" "/r:$net\System.Runtime.InteropServices.WindowsRuntime.dll" "/r:$net\System.Runtime.WindowsRuntime.dll" controls.cs "ui\*.cs"
+if ($LASTEXITCODE) { throw "Toneko.exe build failed (is Toneko still running?)" }
+Copy-Item "$PSScriptRoot\web\*.ttf", "$PSScriptRoot\web\LICENSE_*" "$PSScriptRoot\Toneko\files" -Force
+# 소리와 분석을 맡는 엔진
+uv run pyinstaller host.py --name "Toneko Engine" --icon "$PSScriptRoot\icon.ico" --noconfirm --windowed --log-level WARN `
   --workpath "$work\work" --specpath $work --distpath "$work\dist" `
-  --add-data "$PSScriptRoot\web;web" --add-data "$PSScriptRoot\icon.ico;." --add-data "$PSScriptRoot\output.dll;." --hidden-import analyze --exclude-module tkinter
+  --add-data "$PSScriptRoot\output.dll;." --hidden-import analyze --exclude-module tkinter --exclude-module webview
 if ($LASTEXITCODE) { throw "build failed" }
-New-Item -ItemType Directory -Force "$PSScriptRoot\Toneko" | Out-Null
-robocopy "$work\dist\Toneko\_internal" "$PSScriptRoot\Toneko\_internal" /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+robocopy "$work\dist\Toneko Engine" "$PSScriptRoot\Toneko\engine" /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "copy failed (is Toneko still running?)" }
-Copy-Item "$work\dist\Toneko\Toneko.exe" "$PSScriptRoot\Toneko\" -Force
 Write-Output "OK: $PSScriptRoot\Toneko\Toneko.exe"
 exit 0

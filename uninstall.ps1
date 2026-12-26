@@ -6,7 +6,7 @@ Add-Type -AssemblyName System.Windows.Forms
 $box = [System.Windows.Forms.MessageBox]
 $here = $PSScriptRoot
 if (-not (Test-Path "$here\Toneko.exe")) { exit 1 }
-if (Get-Process Toneko -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$here\Toneko.exe" }) {
+if (Get-Process Toneko, "Toneko Engine" -ErrorAction SilentlyContinue | Where-Object { $_.Path -in "$here\Toneko.exe", "$here\engine\Toneko Engine.exe" }) {
     if (-not $Quiet) { [void]$box::Show("Please close Toneko first, then try again.", $Name) }
     exit 1
 }
@@ -17,8 +17,8 @@ if (-not $Quiet) {
     $keep = $answer -eq "Yes"
 }
 Set-Location $env:TEMP
-$items = @("_internal", "cache", "log.txt")
-if (-not $keep) { $items += "library", "settings.json" }
+$items = @("engine", "files", "_internal", "cache", "log.txt")
+if (-not $keep) { $items += "library", "settings.json", "ui.txt" }
 $items += "Toneko.exe", "uninstall.ps1"
 # 설치한 것만 이름으로 지운다. 폴더는 비었을 때만 없앤다
 foreach ($i in $items) { if (Test-Path "$here\$i") { Remove-Item "$here\$i" -Recurse -Force } }

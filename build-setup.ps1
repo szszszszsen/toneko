@@ -5,8 +5,10 @@ $from = "$PSScriptRoot\Toneko"; $work = Join-Path $env:TEMP "toneko-setup"
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if (Test-Path $work) { Remove-Item $work -Recurse -Force }
 New-Item -ItemType Directory "$work\files" | Out-Null
-robocopy "$from\_internal" "$work\files\_internal" /E /XD __pycache__ /XF *.lib /NFL /NDL /NJH /NJS /NP | Out-Null
-if ($LASTEXITCODE -ge 8) { throw "copy failed" }
+foreach ($d in "engine", "files") {
+    robocopy "$from\$d" "$work\files\$d" /E /XD __pycache__ /XF *.lib /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "copy failed" }
+}
 Copy-Item "$from\Toneko.exe", "$PSScriptRoot\uninstall.ps1" "$work\files"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory("$work\files", "$work\payload.zip", "Optimal", $false)

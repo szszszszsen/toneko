@@ -17,6 +17,7 @@ import numpy as np
 import soxr
 
 import beats as beat_finder
+from engine import frames
 from data_version import DATA_VERSION
 
 SR = 44100
@@ -30,7 +31,7 @@ def decode(path):
             raise ValueError("This file has no audio.")
         rs = av.AudioResampler(format="fltp", layout="stereo", rate=SR)
         out = []
-        for frame in c.decode(c.streams.audio[0]):
+        for frame in frames(c, c.streams.audio[0]):
             out += [f.to_ndarray() for f in rs.resample(frame)]
         out += [f.to_ndarray() for f in rs.resample(None)]
     y = np.concatenate(out, axis=1).astype(np.float32)
@@ -46,10 +47,10 @@ def levels(path):
     평균 제곱은 foo_vis_s1_lhistory의 RMS max에 쓴다: 좌우 평균, 필터 없음. 다 차지 않은 마지막 칸은 NaN"""
     with av.open(str(path)) as c:
         rs = av.AudioResampler(format="fltp")
-        frames = [f for frame in c.decode(c.streams.audio[0]) for f in rs.resample(frame)] + rs.resample(None)
-    sr = frames[0].sample_rate
-    y = np.concatenate([f.to_ndarray()[:2] for f in frames], axis=1)
-    del frames
+        parts = [f for frame in frames(c, c.streams.audio[0]) for f in rs.resample(frame)] + rs.resample(None)
+    sr = parts[0].sample_rate
+    y = np.concatenate([f.to_ndarray()[:2] for f in parts], axis=1)
+    del parts
     n = np.arange(48)
     h = np.sinc((n - 23.5) / 4) * (0.42 - 0.5 * np.cos(2 * np.pi * n / 47) + 0.08 * np.cos(4 * np.pi * n / 47))
     size = y.shape[1]

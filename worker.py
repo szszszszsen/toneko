@@ -2,6 +2,7 @@
 
 프로그램 쪽은 ask(), 분석 프로세스 쪽은 run(). 둘은 한 줄에 JSON 하나씩 주고받는다.
 """
+import gc
 import json
 import os
 import queue
@@ -14,16 +15,21 @@ from pathlib import Path
 IDLE = 60  # 이만큼(초) 일이 없으면 끈다
 
 lock = threading.Lock()
+listing = threading.Lock()  # 장치 목록은 한 번에 하나씩
 child = None   # 떠 있는 프로세스
 waiting = {}   # 번호 -> (프로세스, 답을 받을 큐)
 count = 0
 timer = None
 
 
+def spawn():
+    own = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(Path(__file__).with_name("host.py"))]
+    return subprocess.Popen(own + ["--worker"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env={**os.environ, "PYTHONUTF8": "1", "OPENBLAS_NUM_THREADS": "1"})
+
+
 def start():
-    own = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(Path(__file__).with_name("app.py"))]
-    p = subprocess.Popen(own + ["--worker"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env={**os.environ, "PYTHONUTF8": "1", "OPENBLAS_NUM_THREADS": "1"})
+    p = spawn()
     threading.Thread(target=listen, args=(p,), daemon=True).start()
     return p
 
@@ -51,6 +57,20 @@ def rest():
         if child and not waiting:
             child.stdin.close()
             child = None
+
+
+def devices():
+    """출력 장치 목록. 띄웠다 내려도 자원을 다 돌려주지 않는 ASIO 드라이버가 있어, 한 번 쓰고 끝나는 프로세스에 맡긴다"""
+    with listing:
+        p = spawn()
+        try:
+            p.stdin.write(b'{"n": 0, "do": "devices"}\n')
+            p.stdin.flush()
+            return json.loads(p.stdout.readline() or b"{}").get("done") or []
+        finally:
+            p.stdin.close()
+            p.stdout.close()
+            p.wait()
 
 
 def ask(do, on=None, **args):
@@ -131,6 +151,8 @@ def run():
             say(n, done=r)
         except Exception as e:
             say(n, error=str(e) or type(e).__name__, trace=traceback.format_exc())
+        finally:
+            gc.collect()  # 풀어 낸 소리 조각은 서로를 가리키고 있어, 그냥 두면 곡마다 수십 MB씩 쌓인다
 
     for line in inp:
         threading.Thread(target=work, kwargs=json.loads(line), daemon=True).start()

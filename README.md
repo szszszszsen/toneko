@@ -14,7 +14,7 @@ A Windows music player that shows the beat, key, loudness and spectrogram of wha
 
 If Windows shows "Windows protected your PC", choose **More info > Run anyway**. It appears because the program is not signed.
 
-Requirements: 64-bit Windows 10 or later, about 400 MB of free space, and [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) (already on most PCs).
+Requirements: 64-bit Windows 10 or later, about 400 MB of free space.
 
 ## Features
 
@@ -61,21 +61,23 @@ Your music files are never copied into the library or changed; Toneko only remem
 You need [uv](https://docs.astral.sh/uv/).
 
 ```powershell
-uv run app.py
+.\build.ps1
+.\Toneko\Toneko.exe
 ```
 
-- `build.ps1` builds `output.dll` and `Toneko\Toneko.exe`
+- `build.ps1` builds the window and the engine into `Toneko\`
 - `build-setup.ps1` builds the installer `Toneko-Setup.exe` (run `build.ps1` first)
 - `install.ps1` installs your build on this PC
 
 | File | What it does |
 |---|---|
-| `app.py`, `splash.py` | Program window, loading screen |
+| `ui/` | The window and everything drawn in it (Direct2D) |
+| `host.py` | Starts the engine process |
 | `server.py` | Internal server the window talks to (reachable from this PC only) |
 | `engine.py` | Playback engine |
 | `output.cs`, `controls.cs` | WASAPI and ASIO output, media keys |
 | `analyze.py`, `beats.py`, `worker.py` | Loudness and key analysis, tempo and first beat, analysis process |
-| `web/` | The interface |
+| `web/` | Fonts |
 
 Code comments are in Korean.
 

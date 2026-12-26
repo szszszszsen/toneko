@@ -51,6 +51,24 @@ def devices():
     return out
 
 
+def frames(box, stream):
+    """음원의 프레임들. 깨진 조각만 건너뛴다 (box.decode()는 깨진 조각을 만나면 거기서 끝나 버린다)"""
+    import av
+    packets = box.demux(stream)
+    while True:
+        try:
+            packet = next(packets, None)
+        except av.error.InvalidDataError:  # 뒷부분을 더 읽을 수 없다
+            return
+        if packet is None:
+            return
+        try:
+            got = packet.decode()
+        except av.error.InvalidDataError:
+            continue
+        yield from got
+
+
 class Source:
     """음원 하나를 pos초부터 푸는 것. 좌우 두 채널의 float32 [표본, 2] 조각을 내놓는다. 원본 값은 바꾸지 않는다"""
 
@@ -60,8 +78,10 @@ class Source:
         if not self.box.streams.audio:
             raise ValueError("This file has no audio.")
         self.stream = self.box.streams.audio[0]
-        self.frames = self.box.decode(self.stream)
-        self.first = next(self.frames)
+        self.frames = frames(self.box, self.stream)
+        self.first = next(self.frames, None)
+        if not self.first:
+            raise ValueError("This file has no audio.")
         self.rate = self.first.sample_rate
         self.skip = round(pos * self.rate)
         self.resampler = av.AudioResampler(format="fltp", layout="mono" if self.first.layout.nb_channels == 1 else "stereo", rate=self.rate)
@@ -77,7 +97,7 @@ class Source:
         """앞부분을 다 풀지 않고 건너뛴다. 압축 음원은 앞 프레임에 기대므로 조금 앞에서 풀기 시작해 버린다"""
         try:
             self.box.seek(int((self.skip / self.rate - 0.5) / self.stream.time_base) + (self.stream.start_time or 0), stream=self.stream)
-            self.frames = self.box.decode(self.stream)
+            self.frames = frames(self.box, self.stream)
             next(self.frames)  # 건너뛴 직후의 첫 프레임은 값이 온전하지 않을 수 있다
             f = next(self.frames)
             at = self.index(f) if f.pts is not None else None
@@ -88,7 +108,7 @@ class Source:
             self.box.close()
             self.box = av.open(self.path)
             self.stream = self.box.streams.audio[0]
-            self.frames, self.held = self.box.decode(self.stream), []
+            self.frames, self.held = frames(self.box, self.stream), []
 
     def __iter__(self):
         import av

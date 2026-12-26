@@ -14,7 +14,7 @@
 
 "Windows의 PC 보호" 창이 뜨면 **추가 정보 > 실행**을 누르세요. 서명이 없는 프로그램이라 뜨는 안내입니다.
 
-필요한 환경: 64비트 Windows 10 이상, 빈 공간 약 400MB, [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)(대부분의 PC에 이미 있습니다).
+필요한 환경: 64비트 Windows 10 이상, 빈 공간 약 400MB.
 
 ## 기능
 
@@ -61,21 +61,23 @@
 [uv](https://docs.astral.sh/uv/)가 필요합니다.
 
 ```powershell
-uv run app.py
+.\build.ps1
+.\Toneko\Toneko.exe
 ```
 
-- `build.ps1`: `output.dll`과 `Toneko\Toneko.exe` 만들기
+- `build.ps1`: 창과 엔진을 `Toneko\`에 만들기
 - `build-setup.ps1`: 설치 파일 `Toneko-Setup.exe` 만들기 (`build.ps1` 다음에)
 - `install.ps1`: 빌드한 것을 이 컴퓨터에 설치하기
 
 | 파일 | 하는 일 |
 |---|---|
-| `app.py`, `splash.py` | 프로그램 창, 로딩 화면 |
+| `ui/` | 프로그램 창과 화면 그리기 (Direct2D) |
+| `host.py` | 엔진 프로세스 띄우기 |
 | `server.py` | 창과 통신하는 내부 서버 (이 PC 안에서만 열림) |
 | `engine.py` | 재생 엔진 |
 | `output.cs`, `controls.cs` | WASAPI·ASIO 출력, 미디어 키 |
 | `analyze.py`, `beats.py`, `worker.py` | 음량·키 분석, 템포와 첫 박 찾기, 분석 프로세스 |
-| `web/` | 화면 |
+| `web/` | 글꼴 |
 
 ## 라이선스
 

@@ -15,16 +15,15 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Toneko Setup")]
 [assembly: AssemblyProduct("Toneko")]
-[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.7.2")]
-[assembly: AssemblyFileVersion("1.3.1.0")]
+[assembly: AssemblyFileVersion("1.4.0.0")]
 
 static class Setup
 {
-    const string WebView = @"\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
     public static string Target = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Toneko");
     public static string Name = "Toneko";
-    static readonly string[] Payload = { "_internal", "Toneko.exe", "uninstall.ps1" };
+    static readonly string[] Payload = { "engine", "files", "Toneko.exe", "uninstall.ps1" };
 
     [STAThread]
     static int Main(string[] args)
@@ -47,24 +46,12 @@ static class Setup
         return 0;
     }
 
-    public static bool HasWebView()
-    {
-        foreach (var root in new[] { Registry.LocalMachine, Registry.CurrentUser })
-            foreach (var path in new[] { @"SOFTWARE\WOW6432Node\Microsoft", @"SOFTWARE\Microsoft" })
-                using (var k = root.OpenSubKey(path + WebView))
-                {
-                    var v = k == null ? null : k.GetValue("pv") as string;
-                    if (!string.IsNullOrEmpty(v) && v != "0.0.0.0") return true;
-                }
-        return false;
-    }
-
     static bool Running()
     {
-        string exe = Path.Combine(Target, "Toneko.exe");
-        foreach (var p in Process.GetProcessesByName("Toneko"))
+        string exe = Path.Combine(Target, "Toneko.exe"), engine = Path.Combine(Target, "engine", "Toneko Engine.exe");
+        foreach (var p in Process.GetProcessesByName("Toneko").Concat(Process.GetProcessesByName("Toneko Engine")))
         {
-            try { if (p.MainModule.FileName.Equals(exe, StringComparison.OrdinalIgnoreCase)) return true; }
+            try { string f = p.MainModule.FileName; if (f.Equals(exe, StringComparison.OrdinalIgnoreCase) || f.Equals(engine, StringComparison.OrdinalIgnoreCase)) return true; }
             catch (Exception) { }  // 다른 사용자의 프로세스
         }
         return false;
@@ -105,6 +92,7 @@ static class Setup
             }
             foreach (string n in Payload) Remove(Path.Combine(Target, n));
             foreach (string n in Payload) Directory.Move(Path.Combine(part, n), Path.Combine(Target, n));
+            try { Remove(Path.Combine(Target, "_internal")); } catch (IOException) { }  // 1.3까지 쓰던 프로그램 파일
             Register(size, desktop);
             progress(100);
         }
@@ -132,7 +120,7 @@ static class Setup
         using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + Name))
         {
             k.SetValue("DisplayName", Name);
-            k.SetValue("DisplayVersion", "1.3.1");
+            k.SetValue("DisplayVersion", "1.4.0");
             k.SetValue("Publisher", "Toneko");
             k.SetValue("DisplayIcon", Path.Combine(Target, "Toneko.exe"));
             k.SetValue("InstallLocation", Target);
@@ -241,9 +229,5 @@ class Window : Form
         finished = true; desktop.Visible = false;
         title.Text = "Toneko is ready"; note.Text = "You can also open it from the Start menu.";
         go.Text = "Open Toneko"; close.Text = "Close";
-        if (Setup.HasWebView()) return;
-        note.Text = "One more step: this PC does not have Microsoft Edge WebView2, which Toneko needs to show its window.";
-        if (MessageBox.Show(this, "Toneko needs Microsoft Edge WebView2 Runtime (free, from Microsoft).\n\nOpen the Microsoft download page now?", "Toneko Setup", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
-            Process.Start("https://developer.microsoft.com/microsoft-edge/webview2/");
     }
 }

@@ -259,7 +259,8 @@ def gain_of(sid):
     s, norm = entries.get(sid, {}), settings.get("norm", "off")
     if norm == "off" or s.get("lufs") is None or s["lufs"] <= -70:
         return 1
-    return 10 ** (min(float(norm) - s["lufs"], max(0, -s["peak"])) / 20)
+    up = 3.0 if s.get("channels") == 1 else 0  # 모노 곡은 양쪽에서 함께 나와, 한 채널로 잰 값보다 3dB 크게 들린다
+    return 10 ** (min(float(norm) - s["lufs"] - up, max(0, -s["peak"] - up)) / 20)
 
 
 def control(body):
@@ -491,20 +492,20 @@ class Handler(SimpleHTTPRequestHandler):
             rate, at, data = player.wave(int(query["key"][0]), int(query["from"][0]))
             return self.send_bytes(struct.pack("<ii", rate, at) + data)
         if path == "/api/devices":
-            return self.reply(worker.ask("devices"))
+            return self.reply(worker.devices())
         if path == "/api/settings":
             return self.reply(settings)
         m = re.match(r"^/library/([0-9a-f]{16})/(data\.json|spec\.bin)$", path)
         if m:
-            return self.send_media(LIB / m[1] / m[2])
+            return self.send_media(LIB / m[1] / m[2], "no-store")  # 브라우저 엔진이 디스크에 한 벌 더 쌓아 두지 않게 한다
         m = re.match(r"^/library/([0-9a-f]{16})/levels\.bin$", path)
         if m:
-            return self.send_media(levels_file(m[1]))
+            return self.send_media(levels_file(m[1]), "no-store")
         m = re.match(r"^/library/([0-9a-f]{16})/cover\.jpg$", path)
         if m:
             f = cover_file(m[1])
             if f.is_file() and f.stat().st_size:
-                return self.send_media(f)
+                return self.send_media(f, "no-store")
             self.send_response(204)  # 커버가 없는 곡
             return self.end_headers()
         name = "index.html" if path == "/" else path.lstrip("/")
@@ -520,7 +521,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def send_media(self, f):
+    def send_media(self, f, cache="no-cache"):
         if not f.is_file():
             return self.send_error(404)
         size = f.stat().st_size
@@ -536,7 +537,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", self.guess_type(str(f)))
         self.send_header("Accept-Ranges", "bytes")
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Cache-Control", cache)
         self.send_header("Content-Length", str(z - a + 1))
         if code == 206:
             self.send_header("Content-Range", f"bytes {a}-{z}/{size}")
@@ -632,7 +633,10 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.reply(dict(cancelled=True))
             items = [entries[i] for i in target["ids"] if entries[i].get("path")]
             rows = [f"#EXTINF:{round(s['dur'])},{s['artist'] + ' - ' if s.get('artist') else ''}{s['title']}\n{s['path']}" for s in items]
-            Path(f).write_text("#EXTM3U\n" + "\n".join(rows) + "\n", encoding="utf-8")
+            try:
+                Path(f).write_text("#EXTM3U\n" + "\n".join(rows) + "\n", encoding="utf-8")
+            except OSError as e:
+                return self.reply(dict(error=e.strerror or str(e)))
             return self.reply(dict(count=len(items), name=Path(f).name))
         elif path == "/api/dragout":  # 창 밖으로 끌어내기. 놓을 때까지 답을 미룬다
             with lock:
