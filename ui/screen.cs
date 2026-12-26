@@ -148,7 +148,7 @@ unsafe partial class Full : Form {
         double[] lit = dark ? tone(line, ink, 0.7) : tone(line, "#ffffff", 0.85), low = tone(line, gray, dark ? 0.25 : 0.55), L = Rgb(line), p1 = Rgb(S("c_g1")), p2 = Rgb(S("c_g2")); Func<string, double[]> hue = q => Rgb(q[0] == '#' ? q : S("c_" + q));
         rimBrush = Conic(300, -1.15, new[] { 0, 0.05, 0.2, 0.36, 0.5, 0.62, 0.8, 0.95, 1 }, new[] { lit, lit, low, L, lit, L, low, lit, lit }, null); grooveBrush = Conic(480, -1.15, new[] { 0, 0.1, 0.4, 0.5, 0.6, 0.9, 1 }, new[] { p1, p2, p2, p1, p2, p2, p1 }, null);
         if (K == RESPECT) inkBrush = Conic(490, -PI / 2, new[] { 0, 0.25, 0.5, 0.75, 1 }, new[] { Rgb("#ffd21f"), Rgb("#ffa83a"), Rgb("#ff7f86"), Rgb("#ffa83a"), Rgb("#ffd21f") }, null);   // 노랑에서 분홍으로 물드는 고리
-        else { var at = new double[10]; var col = new double[10][]; var al = new double[10]; for (int i = 0; i <= 8; i++) { at[i] = 0.3 * i / 8; col[i] = Mix(hue(HALOK[K]), hue(BEATINK[K]), i / 8.0); al[i] = (i / 8.0) * (i / 8.0); } at[9] = 1; col[9] = col[8]; al[9] = 1; tailBrush = Conic(490, 0, at, col, al); }
+        else { if (K == DIVE) inkBrush = Conic(780, 0, RAINAT, RAIN, null); var at = new double[10]; var col = new double[10][]; var al = new double[10]; for (int i = 0; i <= 8; i++) { at[i] = 0.3 * i / 8; col[i] = Mix(hue(HALOK[K]), hue(BEATINK[K]), i / 8.0); al[i] = (i / 8.0) * (i / 8.0); } at[9] = 1; col[9] = col[8]; al[9] = 1; tailBrush = Conic(490, 0, at, col, al); }
         CoverBrush();
         var bg = Rgb(S("c_bg")); var st = stackalloc Stop[2]; st[0] = new Stop { at = 0, c = new F4(bg[0] / 255, bg[1] / 255, bg[2] / 255, 0x9e / 255.0) }; st[1] = new Stop { at = 1, c = new F4(bg[0] / 255, bg[1] / 255, bg[2] / 255, 0) };
         IntPtr sc; V.Ok(V.F<MkStops>(win, 9)(win, st, 2, 0, 0, out sc)); double step = 5.95 * Clamp(DH / 182, 0.85, 1.4); var lp = new Two { a = new F2(DE - 4 - Math.Floor((DE - DX) / step) * step, 0), b = new F2(DE - 4, 0) }; V.Ok(V.F<MkLinear>(win, 10)(win, ref lp, null, sc, out fadeBrush)); Marshal.Release(sc);
@@ -181,8 +181,8 @@ IntPtr Bmp(void* data, int w, int h, int pitch) { var p = new BmpProps { format 
 
 
 void Ramp() {
-        var at = new double[] { 0, 0.28, 0.5, 0.7, 0.86, 1 }; var c = S("ramp").Split(',');
-        for (int i = 0; i < 256; i++) { double v = i / 255.0; int k = Math.Max(1, Array.FindIndex(at, p => p >= v)); ramp[i] = Pack(Mix(Rgb(c[k - 1]), Rgb(c[k]), (v - at[k - 1]) / (at[k] - at[k - 1])), 1); }
+        var at = new double[] { 0, 0.28, 0.5, 0.7, 0.86, 1 }; var c = S("ramp").Split(','); if (c.Length == 7) at = new[] { 0, 0.28, 0.5, 0.66, 0.75, 0.82, 0.93 };
+        for (int i = 0; i < 256; i++) { double v = Math.Min(i / 255.0, at[at.Length - 1]); int k = Math.Max(1, Array.FindIndex(at, p => p >= v)); ramp[i] = Pack(Mix(Rgb(c[k - 1]), Rgb(c[k]), (v - at[k - 1]) / (at[k] - at[k - 1])), 1); }
     }
 
 static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new double[] { 180, 230, 2400, -0.22 }, new double[] { 208, 2400, 16000, 0.16 } };
@@ -329,7 +329,7 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
     void Image_(IntPtr bmp, F4 to, F4 from) { V.F<DBmp>(rt, 26)(rt, bmp, ref to, 1, 1, &from); }
 
     // ---------- 06 BEAT ----------
-    void Pulse(double q, double power) { double left = 1 - q, o = 1 - left * left, w = 1 + 4 * left * power, a = left * power * lines; Glow(132 + o * 104, 0, 7, "pink", w, 0.6 * a); ArcLine(132 + o * 104, 0, 7, "pink", w, 0.5 * a, false); }   // 커버에서 퍼지는 고리. q: 0에서 시작해 1이면 사라진다
+    void Pulse(double q, double power) { double left = 1 - q, o = 1 - left * left, w = 1 + 4 * left * power, a = left * power * lines; string c = K == DIVE ? "#ffffff" : "pink"; Glow(132 + o * 104, 0, 7, c, w, 0.6 * a); ArcLine(132 + o * 104, 0, 7, c, w, 0.5 * a, false); }   // 커버에서 퍼지는 고리. q: 0에서 시작해 1이면 사라진다
     double BeatAt(double t) { return BeatIn(t, beats); }
     double lines = 1, dt;
     // 세 줄로 쌓은 이름. 커버가 없는 곡에서 쓴다
@@ -346,22 +346,25 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
     }
     void DrawBeat(double beat) {
         bool on = Ready; string name = on ? D.key : "—", mm = on ? D.scale : "—"; Head("06", "BEAT", 64, 80); int b = (int)beat;
-        if (isStill) { string k = "KEY " + name; KeyMark(); double kw = Wide0(k, 20, true); Txt(k, 96, 122, KEYPX[K], Ink(K == 0 ? "ink" : Lamp("KEY")), false, 0, 0, KEYF[K], K == ARCADE ? 1.15 : 1, K > 0 ? kw : 0); if (on) Txt(mm, 96 + kw + 12, 122, 14, Ink("gray")); }
+        if (isStill) { string k = "KEY " + name; KeyMark(); double kw = Wide0(k, 20, true); Txt(k, 96, 122, KEYPX[K], Ink(K == 0 ? "ink" : K == DIVE ? "#17151c" : Lamp("KEY")), false, 0, 0, KEYF[K], K == ARCADE ? 1.15 : 1, K > 0 ? kw : 0); if (on) Txt(mm, 96 + kw + 12, 122, 14, Ink(K == DIVE ? "#5c5866" : "gray")); }
         Ring();
         if (isStill) {
             Glow(236, 0, 7, "pink", 1.2, 0.35); Circle(236, Ink("line"), 1.2); Platter(); Glow(126.5, 0, 7, "gray", 5, 0.5); DrawCover(); RingK(); Job j = null; bool has = songId != null && jobs.TryGetValue(songId, out j);
-            if (D != null && D.pending && !(has && j.error)) Txt("ANALYZING " + (has ? j.pct : 0) + "%", CX, CY + 184, 14, Ink("gray"), false, 1, 1);
+            if (D != null && D.pending && !(has && j.error)) Txt("ANALYZING " + (has ? j.pct : 0) + "%", CX, CY + 184, 14, Ink(K == BALLERS ? "#d3dade" : K == DIVE ? "#ffffff" : "gray"), false, 1, 1);
         }
         if (live) {
             lines = Clamp(lines + (paused ? -dt : dt) / 0.2, 0, 1);
             if (lines > 0 && on) {
-                if (pulse == "beat") Pulse(beat % 1, 1); else if (pulse == "kick") for (int k = HitAt(T); k >= 0 && T - hits_[2 * k] < Fade_; k--) Pulse((T - hits_[2 * k]) / Fade_, hits_[2 * k + 1]);
-                double top = -PI / 2, end = top + beat % 4 * PI / 2; string ink = BEATINK[K], halo = HALOK[K]; Glow(236, top, end, halo, 5, lines);
+                if (pulse == "beat") Pulse(beat % 1, 1); else if (pulse == "kick") for (int k = HitAt(T); k >= 0 && T - hits_[2 * k] < Fade_; k--) Pulse((T - hits_[2 * k]) / Fade_, 0.75 + (hits_[2 * k + 1] - 0.4) / 0.6 * 0.25);   // 킥 세기는 0.4~1. 약한 킥도 잘 보이게 0.75~1로 그린다
+                double top = -PI / 2, end = top + beat % 4 * PI / 2; if (K == DIVE) Lane(beat, top, end); else {
+                string ink = BEATINK[K], halo = HALOK[K]; Glow(236, top, end, halo, 5, lines);
                 if (K == RESPECT) { if (end > top) { V.F<SetF>(inkBrush, 4)(inkBrush, (float)lines); Stroke(p => p.Arc(CX, CY, 236, top, end), inkBrush, 5, round); } } else if (beatTail) { ArcLine(236, top, end, halo, 5, 0.45 * lines, true); Tail(beat, end); } else ArcLine(236, top, end, ink, 5, lines, true);
                 if (beatTail) { var tip = Polar(end, 236); Note_(tip.x, tip.y); }
+                }
                 if (n > 1) { double f = Clamp(T * SFPS, 0, n - 1.001); int fi = (int)f; for (int k = 0; k < 3; k++) { double v = env[k][fi] + (env[k][fi + 1] - env[k][fi]) * (f - fi), a = PI / 2 + k * PI * 2 / 3 + beat * ARCS[k][3], h = 0.05 + 1.35 * v; Glow(ARCS[k][0], a - h, a + h, ARCK[K][k], 4.5, lines); ArcLine(ARCS[k][0], a - h, a + h, ARCK[K][k], 4.5, lines, true); } }
             }
-            for (int i = 0; i < 4; i++) { double a = i * PI / 2 - PI / 2; F2 p = Polar(a, 230), z = Polar(a, 243); Line(p.x, p.y, z.x, z.y, Ink("ink"), 2); Txt((i + 1).ToString(), i == 1 ? CX + 262 : i == 3 ? CX - 262 : CX, i == 0 ? CY - 255 : i == 2 ? CY + 269 : CY + 7, 20, Ink(on && !paused && i == b % 4 ? LIT[K] : "gray"), false, 0, 1); }
+            if (K == BALLERS) Deck();
+            for (int i = 0; i < 4; i++) { double a = i * PI / 2 - PI / 2; F2 p = Polar(a, 230), z = Polar(a, 243); Line(p.x, p.y, z.x, z.y, Ink(K == DIVE ? "#ffffff" : "ink"), 2); Txt((i + 1).ToString(), i == 1 ? CX + 262 : i == 3 ? CX - 262 : CX, i == 0 ? CY - 255 : i == 2 ? CY + 269 : CY + 7, 20, Ink(on && !paused && i == b % 4 ? LIT[K] : "gray"), false, 0, 1); }
         }
         Base(); string bar = "—", tempo = "—"; if (on) { int m = Math.Max(0, b - 4), e = Math.Min(beats.Length - 1, b + 4); bar = (b / 4 + 1) + "." + (b % 4 + 1); tempo = (60.0 * (e - m) / (beats[e] - beats[m])).ToString("0.0", inv); } Stats(GL, GL + LW * 0.737, 900 + LB, "KEY", name, "SCALE", mm, "BAR", bar, "TEMPO", tempo);
     }
@@ -396,11 +399,11 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
             int first = (int)(scroll / ROW), last = Math.Min(songs.Count, first + (int)Math.Ceiling(h / ROW) + 1), over = moving == null && boxing == null && menus.Count == 0 && InList(mx, my) ? (int)Math.Floor((my - y + scroll) / ROW) : -1;
             for (int i = first; i < last; i++) {
                 var r = songs[i]; double ry_ = y + i * ROW - scroll, ty = ry_ + 16.5; bool on = r.id == songId && view == playing, picked = sel.Contains(r.id); Job j; jobs.TryGetValue(r.id, out j);
-                if (on) RowK(x, ry_, w, ROW - 1); else if (picked || over == i) Rect(x, ry_, w, ROW - 1, Ink(picked ? "node" : "plot"));
+                if (K == DIVE) RowDive(x, ry_, w, ROW - 1, AX, AR, on, picked, over == i); else if (on) RowK(x, ry_, w, ROW - 1); else if (picked || over == i) Rect(x, ry_, w, ROW - 1, Ink(picked ? "node" : "plot"));
                 if (on && picked) Rect(x, ry_, 4, ROW - 1, Ink("ink")); if (r.id == cursor && !on) Frame(x + 0.5, ry_ + 0.5, w - 1, ROW - 2, Ink("sd"), 1);
-                string ink = on ? "on" : "ink", dim = on ? "on" : "gray"; int q = queue.IndexOf(r.id); if (q >= 0) Txt("Q" + (q + 1), x + 7, ty, 11, Ink(on ? "on" : "teal"), true); else if (on) Txt(paused ? "❚❚" : "▶", x + 9, ty - 0.5, 10, Ink("on")); else Txt((i + 1).ToString("00"), x + 6, ty, i > 98 ? 9.5 : 11, Ink("gray"));
-                Txt(Fit(r.title, (r.artist != "" ? AX - 14 : AR) - x - 30, 13, on), x + 30, ty, 13, Ink(ink), on); if (r.artist != "") Txt(Fit(r.artist, AR - AX, 12), AX, ty, 12, Ink(dim)); Txt(r.dur > 0 ? Fmt(r.dur) : "—", cols[0], ty, 12, Ink(ink), false, 0, 2);
-                if (j != null && j.error) Txt("FAILED", cols[2], ty, 12, Ink(on ? "on" : "mark"), false, 0, 2);
+                string ink = on ? "on" : "ink", dim = on ? "on" : "gray", name_ = ink, by_ = dim, mark = on ? "on" : "mark", num = "gray"; if (K == DIVE) { name_ = on ? "on" : "#17151c"; by_ = on ? "#ffffff" : "#4b4954"; ink = "#17151c"; dim = "#3a3842"; mark = "#d10069"; num = "#ffffff"; } int q = queue.IndexOf(r.id); if (q >= 0) Txt("Q" + (q + 1), x + 7, ty, 11, Ink(on ? "on" : "teal"), true); else if (on) Txt(paused ? "❚❚" : "▶", x + 9, ty - 0.5, 10, Ink("on")); else Txt((i + 1).ToString("00"), x + 6, ty, i > 98 ? 9.5 : 11, Ink(num));
+                Txt(Fit(r.title, (r.artist != "" ? AX - 14 : AR) - x - 30, 13, on), x + 30, ty, 13, Ink(name_), on); if (r.artist != "") Txt(Fit(r.artist, AR - AX, 12), AX, ty, 12, Ink(by_)); Txt(r.dur > 0 ? Fmt(r.dur) : "—", cols[0], ty, 12, Ink(ink), false, 0, 2);
+                if (j != null && j.error) Txt("FAILED", cols[2], ty, 12, Ink(mark), false, 0, 2);
                 else if (j != null && !j.bg) { double bx = E[2] + 14, bw = MR - 48 - bx; Rect(bx, ry_ + 10, bw, 3, on ? Ink("on", 0.4) : Ink("faint")); Rect(bx, ry_ + 10, bw * j.pct / 100, 3, Ink(on ? "on" : "teal")); Txt(j.pct + "%", cols[2], ty, 11, Ink(dim), false, 0, 2); }
                 else { Txt(files ? r.ext : r.Key, cols[1], ty, 12, Ink(dim), false, 0, 2); Txt(!files ? r.Bpm : r.kbps > 0 ? r.kbps.ToString(inv) : "—", cols[2], ty, 12, Ink(dim), false, 0, 2); }
             }
@@ -419,17 +422,17 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
         for (int s; (s = (int)Math.Floor(run[0] * 50 + 0.5) + 5 * (int)run[2]) + 15 <= Math.Min(k, run[1] * 50 + 0.01); run[2]++) { double ms = 0; for (int i = s; i < s + 15; i++) ms += lev[2 * i + 1]; if (ms / 15 > rmsMax) rmsMax = ms / 15; }
     }
     static string Neg(double v) { return v.ToString("0.0", inv).Replace("-", "−"); }
-    void DrawMeter() { if (K != ENDLESS) { DrawMeter_(); return; } inks["pink"] = pinkMeter; try { DrawMeter_(); } finally { inks["pink"] = pinkWas; } }   // 그래프는 모두 초록, 분홍은 강조에만 쓴다
+    void DrawMeter() { if (K != ENDLESS && K != DIVE) { DrawMeter_(); return; } inks["pink"] = pinkMeter; try { DrawMeter_(); } finally { inks["pink"] = pinkWas; } }   // 그래프는 모두 초록, 분홍은 강조에만 쓴다
     void DrawMeter_() {
         Head("02", "METER", GR, 80 + MT); double WW = SUB[2] + BW - GR, X = GR + 4, XW = WW - 8, by = 188 + MT; bool on = D != null;
         if (live && on) {
-            double at = dur > 0 ? XW * T / dur : 0; Kept one = Wave(true, XW), two = Wave(false, XW); double k = one.w / XW, cut = Clamp(Math.Floor(at * k + 0.5), 0, one.w), wh = one.h / k;
+            if (K == DIVE) inks["pink"] = pinkWas; double at = dur > 0 ? XW * T / dur : 0; Kept one = Wave(true, XW), two = Wave(false, XW); double k = one.w / XW, cut = Clamp(Math.Floor(at * k + 0.5), 0, one.w), wh = one.h / k;
             if (cut > 0) Image_(one.bmp, new F4(X, by - 55, X + cut / k, by - 55 + wh), new F4(0, 0, cut, one.h)); if (cut < two.w) Image_(two.bmp, new F4(X + cut / k, by - 55, X + two.w / k, by - 55 + wh), new F4(cut, 0, two.w, two.h));
-            Line(X + at, 98 + MT, X + at, 193 + MT, Ink("pink"), 2);
+            Line(X + at, 98 + MT, X + at, 193 + MT, Ink("pink"), 2); if (K == DIVE) inks["pink"] = pinkMeter;
         }
         double Y = 210 + MT, cy = Y + 11 + BH / 2, amp = BH * 0.36, step = Math.Min(6, 2400 / BW), R = Math.Min(BW / 2 - 40, BH / 2 - 25), vx = SUB[2] + BW / 2, d = R * 0.6;
         if (isStill) {
-            Box(GR, 98 + MT, WW, 95, "WAVEFORM"); Txt("LOUDNESS S", GR + 108, 121 + MT, 13, Ink(K > 0 ? "pink" : "mark"), false, 1.5); string[] names = { "SCOPE", "SPECTRUM", "VECTOR" };
+            Box(GR, 98 + MT, WW, 95, "WAVEFORM"); Txt("LOUDNESS S", GR + 108, 121 + MT, 13, Ink(K == DIVE ? "#fd0285" : K > 0 ? "pink" : "mark"), false, 1.5); string[] names = { "SCOPE", "SPECTRUM", "VECTOR" };
             for (int i = 0; i < 3; i++) { double x = SUB[i]; if (i < 2) for (int k = 1; k < 4; k++) { Line(x + k * BW / 4, Y, x + k * BW / 4, Y + BH, Ink("faint")); Line(x, Y + k * BH / 4, x + BW, Y + k * BH / 4, Ink("faint")); } Box(x, Y, BW, BH, names[i]); }
             Ellipse(vx, cy, R, Ink("line"), 1.2); Ellipse(vx, cy, R / 2, Ink("line"), 1.2); Line(vx - R, cy, vx + R, cy, Ink("line")); Line(vx, cy - R, vx, cy + R, Ink("line")); Line(vx - d, cy - d, vx + d, cy + d, Ink("ink"), 1.2); Line(vx - d, cy + d, vx + d, cy - d, Ink("ink"), 1.2);
             if (on) { Hit_(GR, 98 + MT, WW, 95, (a, b) => Seek((a - X) / XW * dur), true); double w = Math.Min(BW, 130), y = 384 + MT + RM; Hit_(SUB[0] - 4, y, w, 48, (a, b) => { momentAt = T; }).tip = "resetMoment"; Hit_(SUB[2] - 4, y, w, 48, (a, b) => { rmsMax = 0; LevCut(); }).tip = "resetRms"; Hit_(GE - 38, 93 + MT, 40, 20, (a, b) => { tpMax = 0; if (lev == null) LevCut(); }).tip = "resetPeak"; }
@@ -567,9 +570,11 @@ static double Db(double v, int i) { return v / 255 * 75 - 85 - 3 * Math.Log(HZ(i
         }
         Stats(DX, DX + 0.847 * (DE - DX), y1, "GRID", "1/16", "L · R", on ? lr[i] + " · " + (100 - lr[i]) : "—", "LOWS", on ? D.lows[i] + " %" : "—", "HIGHS", on ? D.highs[i] + " %" : "—");
     }
+    // 저역 분홍, 중역 노랑, 고역 파랑. 노랑과 파랑은 바로 섞으면 탁한 초록이 되어 흰색을 거친다
+    static readonly string[] DIVEDOT = { "#fd0285", "#fd0285", "#ff3a66", "#ff7a3c", "#ffb014", "#ffd400", "#ffd400", "#ffe46a", "#fff8dc", "#a8e2ff", "#4fc4ff", "#1fb4ff", "#1fb4ff" };
     void Strip(int k, double pad, double step, double big, double sy, double cy) {
         double[] a = Rgb(K == ENDLESS ? "#0b5a4a" : K == TRAVELER ? "#ffb52e" : K == QUANTUM ? "#ffffff" : S("c_pink")), b = Rgb(K == ENDLESS ? "#0fa588" : K == TRAVELER ? "#19d69a" : K == QUANTUM ? "#2fd6ff" : S("c_mid")), c = Rgb(K == ENDLESS ? "#7fcfbd" : K == TRAVELER ? "#0f8f7c" : K == QUANTUM ? "#0f63b8" : S("c_teal"));
-        for (int r = 0; r < 13; r++) { var br = Rgba(r < 7 ? Mix(a, b, r / 6.0) : Mix(b, c, Math.Min(1, (r - 6) / 4.0)), 1); for (int q = 0; q < STRIP && k * STRIP + q < lr.Length; q++) for (int side = 0; side < 2; side++) { double v = dots[((k * STRIP + q) * 2 + side) * 13 + r] / 255.0; if (v >= 0.04) Dot(pad + q * step, cy + (side == 1 ? 1 : -1) * (8 + r * 6.35) * sy, big * (0.4 + 2.5 * v * v * (r > 9 ? 0.75 : 1)), br); } }
+        for (int r = 0; r < 13; r++) { var br = K == DIVE ? Ink(DIVEDOT[r]) : Rgba(r < 7 ? Mix(a, b, r / 6.0) : Mix(b, c, Math.Min(1, (r - 6) / 4.0)), 1); for (int q = 0; q < STRIP && k * STRIP + q < lr.Length; q++) for (int side = 0; side < 2; side++) { double v = dots[((k * STRIP + q) * 2 + side) * 13 + r] / 255.0; if (v >= 0.04) Dot(pad + q * step, cy + (side == 1 ? 1 : -1) * (8 + r * 6.35) * sy, big * (0.4 + 2.5 * v * v * (r > 9 ? 0.75 : 1)), br); } }
         foreach (var s in kicks) if (s >= k * STRIP && s < (k + 1) * STRIP) Rect(pad + (s - k * STRIP) * step - 2, cy - 1, 4, 2, Ink("ink"));
     }
 
