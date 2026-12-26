@@ -1,16 +1,20 @@
 // 켜기와 끄기, 한 번만 실행하기, 미디어 키, 1.3까지 쓰던 기억 옮겨 오기
 using System; using System.Linq; using System.Net; using System.Threading; using System.Threading.Tasks; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.Drawing.Imaging; using System.Globalization; using System.IO; using System.Reflection; using System.Runtime.InteropServices; using System.Text; using System.Windows.Forms;
-[assembly: AssemblyTitle("Toneko")] [assembly: AssemblyProduct("Toneko")] [assembly: AssemblyCompany("senjou")] [assembly: AssemblyVersion("1.6.0.0")] [assembly: AssemblyFileVersion("1.6.0.0")] [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.7.2")]
+[assembly: AssemblyTitle("Toneko")] [assembly: AssemblyProduct("Toneko")] [assembly: AssemblyCompany("senjou")] [assembly: AssemblyVersion("1.6.1.0")] [assembly: AssemblyFileVersion("1.6.1.0")] [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.7.2")]
 partial class Full {
     // ---------- 엔진 띄우기 ----------
     static int FreePort() { var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0); l.Start(); int p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
-    ProcessStartInfo Engine() {   // 설치본은 engine 폴더의 것, 개발 중에는 소스 폴더의 host.py
+    static ProcessStartInfo Engine(string home) {   // 설치본은 engine 폴더의 것, 개발 중에는 소스 폴더의 host.py
         string source = Environment.GetEnvironmentVariable("TONEKO_SOURCE"), exe = home + "\\engine\\Toneko Engine.exe"; return source == null ? new ProcessStartInfo(exe, "\"" + home + "\"") : new ProcessStartInfo(source + "\\.venv\\Scripts\\pythonw.exe", "-I \"" + source + "\\host.py\" \"" + home + "\"");
     }
+    static int enginePort; static Task<Process> engine;   // 창을 만드는 동안 엔진도 함께 켜진다
+    static void StartEngine(string home) {
+        if (!int.TryParse(Environment.GetEnvironmentVariable("TONEKO_PORT"), out enginePort)) enginePort = FreePort(); var p = Engine(home); p.UseShellExecute = false; p.RedirectStandardInput = true; p.CreateNoWindow = true; p.WorkingDirectory = home; p.EnvironmentVariables["TONEKO_PORT"] = enginePort.ToString(); engine = Task.Run(() => Process.Start(p));
+    }
     async Task Boot() {
-        int port; if (!int.TryParse(Environment.GetEnvironmentVariable("TONEKO_PORT"), out port)) port = FreePort(); url = "http://127.0.0.1:" + port; var p = Engine(); p.UseShellExecute = false; p.RedirectStandardInput = true; p.CreateNoWindow = true; p.WorkingDirectory = home; p.EnvironmentVariables["TONEKO_PORT"] = port.ToString();
-        try { host = Process.Start(p); } catch (Exception e) { Toast("Couldn't start the sound engine: " + e.Message, 1e9); EndSplash(); return; }
-        bool up = false; for (int i = 0; i < 400 && !up && !host.HasExited && !closing; i++) { up = await Task.Run(() => { try { using (var c = new System.Net.Sockets.TcpClient()) { c.Connect(IPAddress.Loopback, port); return true; } } catch (System.Net.Sockets.SocketException) { return false; } }); if (!up) await Task.Delay(50); } if (closing) return; if (!up) { Toast("Couldn't start the sound engine. See log.txt.", 1e9); EndSplash(); return; }
+        int port = enginePort; url = "http://127.0.0.1:" + port;
+        try { host = await engine; } catch (Exception e) { Toast("Couldn't start the sound engine: " + e.Message, 1e9); EndSplash(); return; }
+        bool up = false; for (int i = 0; i < 1300 && !up && !host.HasExited && !closing; i++) { up = await Task.Run(() => System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(l => l.Port == port)); if (!up) await Task.Delay(15); } if (closing) return; if (!up) { Toast("Couldn't start the sound engine. See log.txt.", 1e9); EndSplash(); return; }
         try { set = await Ask("/api/settings"); set.Remove("status"); } catch (Exception) { set = new J(); } Read(); SetVolume(volume); if (set.S("device") != "" && set.S("device").IndexOf(':') < 0) Setting("device", ""); await Refresh(false); Remember("view", view); EndSplash(); Forget(Watch()); Forget(Poll());
         string last = Recall("song"); double at = 0; if (last == Recall("posId")) double.TryParse(Recall("pos"), NumberStyles.Float, inv, out at); if (set.B("restore") && last != null && lib.ContainsKey(last) && loading == null) Forget(Load(last, false, 1, at)); booted = Ms(); Keys_(); if (given.Count > 0) { var g = given.ToArray(); given.Clear(); Forget(Given(g)); }
         while (!closing) { await Task.Delay(5000); if (host.HasExited && !closing) { Toast("The sound engine stopped. Please restart Toneko. See log.txt.", 1e9); return; } if (!paused) KeepPos(); }
@@ -75,10 +79,11 @@ partial class Full {
     [STAThread] static void Main(string[] a) {
         SetProcessDPIAware(); string here = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'); if (a.Length > 4 && a[0] == "shot") { Shot(a); return; }
         ServicePointManager.DefaultConnectionLimit = 24; Environment.CurrentDirectory = Environment.SystemDirectory; var paths = a.Where(p => File.Exists(p) || Directory.Exists(p)).Select(Path.GetFullPath).ToArray(); if (!First(paths)) return;
-        Bring(here); ThreadPool.SetMinThreads(8, 8); var f = new Full(here, here + "\\files", 0, 0, null); f.given.AddRange(paths); WindowsFormsSynchronizationContext.AutoInstall = false; f.splash = true; SetProp(f.Handle, MARK, (IntPtr)1); f.Show(); f.Frame_(); SynchronizationContext.SetSynchronizationContext(new Ui(f)); int hz; using (var q = f.CreateGraphics()) { IntPtr dc = q.GetHdc(); hz = GetDeviceCaps(dc, 116); q.ReleaseHdc(dc); } int skip = Math.Max(1, (int)Math.Floor(hz / 60.0 + 0.05)); Forget(f.Boot());
+        Bring(here); StartEngine(here); ThreadPool.SetMinThreads(8, 8); var f = new Full(here, here + "\\files", 0, 0, null); f.given.AddRange(paths); WindowsFormsSynchronizationContext.AutoInstall = false; f.splash = true; SetProp(f.Handle, MARK, (IntPtr)1); f.Show(); f.Frame_(); SynchronizationContext.SetSynchronizationContext(new Ui(f)); int hz; using (var q = f.CreateGraphics()) { IntPtr dc = q.GetHdc(); hz = GetDeviceCaps(dc, 116); q.ReleaseHdc(dc); } int skip = Math.Max(1, (int)Math.Floor(hz / 60.0 + 0.05)); Forget(f.Boot());
         while (!f.dying) {
             double t = Ms(), due = f.Due(); bool seen = f.WindowState != FormWindowState.Minimized, busy = !f.paused || f.dirty || t < f.awake || t < f.settle || t >= due || f.moving != null || f.boxing != null;
-            if (busy && seen) { f.Frame_(); Application.DoEvents(); for (int i = 0; i < skip; i++) DwmFlush(); } else { MsgWaitForMultipleObjectsEx(0, IntPtr.Zero, seen ? (uint)Clamp(due - t, 1, 500) : 500, 0x4ff, 4); Application.DoEvents(); }
+            bool hid = busy && seen && !f.dirty && t >= f.awake && f.moving == null && f.boxing == null && f.Hidden_(t);   // 가려진 동안에는 바뀐 것이 있을 때와 1초에 한 번만 그린다 (작업 표시줄의 미리 보기용)
+            if (busy && seen && (!hid || t - f.drawnAt >= 1000)) { f.Frame_(); Application.DoEvents(); for (int i = 0; i < skip; i++) DwmFlush(); } else { MsgWaitForMultipleObjectsEx(0, IntPtr.Zero, hid ? 50 : seen ? (uint)Clamp(due - t, 1, 500) : 500, 0x4ff, 4); Application.DoEvents(); }
         }
         f.Leave(); GC.KeepAlive(single); Environment.Exit(0);
     }

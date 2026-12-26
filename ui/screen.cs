@@ -240,7 +240,7 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
     // ---------- 글자: 글꼴에 없는 글자는 다음 글꼴에서 찾는다 ----------
     // 글꼴 번호: 0 DejaVu, 1 DejaVu 굵게, 2·3·4 Bahnschrift 400·600·700, 5·6 Segoe UI 400·600
     struct Glyph { public IntPtr face; public ushort id; public double adv; }
-    class Part { public IntPtr face; public ushort[] id; public float[] adv; public F2[] off; } class Shaped { public List<Part> parts = new List<Part>(); public double w; public int n; }
+    class Part { public double z = 1; public IntPtr face; public ushort[] id; public float[] adv; public F2[] off; } class Shaped { public List<Part> parts = new List<Part>(); public double w; public int n; }
     Dictionary<int, Glyph> glyphs = new Dictionary<int, Glyph>(); Dictionary<string, IntPtr> faces = new Dictionary<string, IntPtr>(); Dictionary<string, Shaped>[] shaped = new Dictionary<string, Shaped>[64];
     static string First(int font) { return FONTS[font][0]; }
     IntPtr Face(string name) {
@@ -269,7 +269,7 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
         while (at < s.Length) {
             int i = at; var ids = new List<ushort>(); var adv = new List<float>(); IntPtr face = IntPtr.Zero;
             while (i < s.Length) { int j = i; Glyph q = Find(Code(s, ref j), font); if (ids.Count > 0 && (q.face != face || font >= 22 && (s[i] == ' ' || s[i - 1] == ' '))) break; face = q.face; ids.Add(q.id); adv.Add((float)q.adv); i = j + 1; }
-            var p = new Part { face = face, id = ids.ToArray(), adv = adv.ToArray() }; if (font > 1 && face != Face("*DejaVuSansMono") && face != Face("*DejaVuSansMono-Bold") && face != Face("malgun") && face != Face("malgunbd")) Place(s.Substring(at, i - at), face, p, loose); r.parts.Add(p); r.n += p.id.Length; foreach (var v in p.adv) r.w += v; at = i;
+            var p = new Part { face = face, id = ids.ToArray(), adv = adv.ToArray() }; if (font > 1 && face != Face("*DejaVuSansMono") && face != Face("*DejaVuSansMono-Bold") && face != Face("malgun") && face != Face("malgunbd")) Place(s.Substring(at, i - at), face, p, loose); double z = ZOOM[font]; if (z != 1 && face == Base_(font)) { p.z = z; for (int k = 0; k < p.adv.Length; k++) p.adv[k] *= (float)z; if (p.off != null) for (int k = 0; k < p.off.Length; k++) { p.off[k].x *= (float)z; p.off[k].y *= (float)z; } } r.parts.Add(p); r.n += p.id.Length; foreach (var v in p.adv) r.w += v; at = i;
         }
         return known[s] = r;
     }
@@ -287,6 +287,7 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
         p.id = ids.ToArray(); p.adv = advs.ToArray(); p.off = offs.ToArray();
     }
     double Wide(string s, double px, bool bold = false, double sp = 0, int font = -1) { var r = Shape(s, font < 0 ? Font_(bold, sp) : font, sp != 0); return r.w * px + r.n * sp; }
+    double Wide0(string s, double px, bool bold = false) { return Wide(s, px, false, 0, bold ? 1 : 0); }   // 기본 테마에서의 폭. 글 뒤에 오는 것의 자리를 모든 테마에서 같게 한다
     string Fit(string s, double w, double px, bool bold = false) { return Fit(s, w, px, Font_(bold, 0)); } string Fit(string s, double w, double px, int font) { if (Wide(s, px, false, 0, font) <= w) return s; int lo = 0, hi = s.Length; while (lo < hi) { int m = (lo + hi + 1) >> 1; if (Wide(s.Substring(0, m) + "…", px, false, 0, font) <= w) lo = m; else hi = m - 1; } return s.Substring(0, lo) + "…"; }
     // kx: 가로로 늘이는 배율, max: 이 폭을 넘으면 가로로 좁힌다
     void Txt(string s, double x, double y, double px, IntPtr br, bool bold = false, double sp = 0, int align = 0, int font = -1, double kx = 1, double max = 0) {
@@ -297,12 +298,12 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
         var draw = V.F<DGlyphs>(rt, 29); y = (Math.Floor(y * now.d + now.f + 0.5) - now.f) / now.d;   // 글자의 밑줄 자리를 화면 픽셀에 맞춘다
         foreach (var p in t.parts) {
             int n = p.id.Length; float* adv = stackalloc float[n]; F2* off = stackalloc F2[n]; double w = 0; for (int i = 0; i < n; i++) { adv[i] = (float)(p.adv[i] * px + sp); w += adv[i]; if (p.off != null) { off[i].x = p.off[i].x * (float)px; off[i].y = p.off[i].y * (float)px; } }
-            fixed (ushort* id = p.id) { var r = new Run { face = p.face, size = (float)px, count = n, glyphs = id, advances = adv, offsets = p.off == null ? null : off }; draw(rt, new F2(x, y), ref r, br, 0); } x += w;
+            fixed (ushort* id = p.id) { var r = new Run { face = p.face, size = (float)(px * p.z), count = n, glyphs = id, advances = adv, offsets = p.off == null ? null : off }; draw(rt, new F2(x, y), ref r, br, 0); } x += w;
         }
     }
     void Outline(string s, double x, double y, double px, double sp, int font, string c, double w) {   // 글자의 테두리만
         foreach (var p in Shape(s, font, sp != 0).parts) {
-            int n = p.id.Length; float* adv = stackalloc float[n]; double all = 0; for (int i = 0; i < n; i++) all += adv[i] = (float)(p.adv[i] * px + sp); IntPtr g, k; V.Ok(V.F<MkOut>(fac, 10)(fac, out g)); V.Ok(V.F<MkOut>(g, 17)(g, out k)); fixed (ushort* id = p.id) V.Ok(V.F<OutlineOf>(p.face, 14)(p.face, (float)px, id, adv, null, n, 0, 0, k)); V.Ok(V.F<Hr0>(k, 9)(k)); Marshal.Release(k);
+            int n = p.id.Length; float* adv = stackalloc float[n]; double all = 0; for (int i = 0; i < n; i++) all += adv[i] = (float)(p.adv[i] * px + sp); IntPtr g, k; V.Ok(V.F<MkOut>(fac, 10)(fac, out g)); V.Ok(V.F<MkOut>(g, 17)(g, out k)); fixed (ushort* id = p.id) V.Ok(V.F<OutlineOf>(p.face, 14)(p.face, (float)(px * p.z), id, adv, null, n, 0, 0, k)); V.Ok(V.F<Hr0>(k, 9)(k)); Marshal.Release(k);
             var was = now; Set(new M32(now.a, 0, 0, now.d, now.e + x * now.a, now.f + y * now.d)); V.F<DGeo>(rt, 22)(rt, g, Ink(c), (float)w, joined); Set(was); Marshal.Release(g); x += all;
         }
     }
@@ -345,7 +346,7 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
     }
     void DrawBeat(double beat) {
         bool on = Ready; string name = on ? D.key : "—", mm = on ? D.scale : "—"; Head("06", "BEAT", 64, 80); int b = (int)beat;
-        if (isStill) { string k = "KEY " + name; KeyMark(); Txt(k, 96, 122, KEYPX[K], Ink(K == 0 ? "ink" : Lamp("KEY")), false, 0, 0, KEYF[K], K == ARCADE ? 1.15 : 1); if (on) Txt(mm, 96 + Wide(k, 20, true, 0, K == ARCADE ? 21 : 1) * (K == ARCADE ? 1.15 : 1) + 12, 122, 14, Ink("gray")); }
+        if (isStill) { string k = "KEY " + name; KeyMark(); double kw = Wide0(k, 20, true); Txt(k, 96, 122, KEYPX[K], Ink(K == 0 ? "ink" : Lamp("KEY")), false, 0, 0, KEYF[K], K == ARCADE ? 1.15 : 1, K > 0 ? kw : 0); if (on) Txt(mm, 96 + kw + 12, 122, 14, Ink("gray")); }
         Ring();
         if (isStill) {
             Glow(236, 0, 7, "pink", 1.2, 0.35); Circle(236, Ink("line"), 1.2); Platter(); Glow(126.5, 0, 7, "gray", 5, 0.5); DrawCover(); RingK(); Job j = null; bool has = songId != null && jobs.TryGetValue(songId, out j);
@@ -384,7 +385,7 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
     double nameX, nameW;
     void DrawList() {
         Head("01", "PLAYLIST", GM, 80 + PT);
-        if (lists.Count > 0) { string name = Fit(ListOf(view).name, 150, 13) + " ▾"; double nw = Wide(name, 13); Txt(name, MR, 80 + PT, 13, Ink("gray"), false, 0, 2); if (view != playing && songId != null) Dot(MR - nw - 10, 76 + PT, 3, Ink("teal")); nameX = MR - 4 - nw; nameW = nw + 10; Hit_(nameX, 62 + PT, nameW, 26, (a, b) => ShowMenu(ux, uy, ListMenu(), 0, 0)); }
+        if (lists.Count > 0) { string name = Fit(ListOf(view).name, 150, 13) + " ▾"; double nw = Wide(name, 13); Txt(name, MR, 80 + PT, 13, Ink("gray"), false, 0, 2); if (view != playing && songId != null) Dot(MR - Wide0(name, 13) - 10, 76 + PT, 3, Ink("teal")); nameX = MR - 4 - nw; nameW = nw + 10; Hit_(nameX, 62 + PT, nameW, 26, (a, b) => ShowMenu(ux, uy, ListMenu(), 0, 0)); }
         double[] E = Edges(), cols = { E[2] - 14, E[3] - 14, MR - 12 }; double x = LX, y = LY, w = LWD, h = LH, AX = E[0] + 7, AR = E[1], hy = 108 + PT; bool files = FileCols;
         if (K == ARCADE) { string[] tabs = { "title", "artist", "dur", files ? "ext" : "key", files ? "kbps" : "bpm" }; double[] b = { x, E[0], E[1], E[2], E[3], MR }; for (int i = 0; i < 5; i++) Tab_(b[i] + (i > 0 ? 1.5 : 0), 94 + PT, b[i + 1] - (i < 4 ? 1.5 : 0), sortKey == tabs[i]); }
         Action<string, string, double, int, double, double> head = (t, k, tx, align, hx, hw) => { bool on = sortKey == k; Txt(t + (on ? sortDir > 0 ? " ▴" : " ▾" : ""), tx, hy, 11, Ink(K == ARCADE ? on ? "#04222a" : "#d2eaf6" : on ? "mark" : "gray"), false, 1, align); if (songs.Count > 1) Hit_(hx, 94 + PT, hw, 22, (a, b) => SortBy(k)); };
@@ -546,7 +547,7 @@ static double Db(double v, int i) { return v / 255 * 75 - 85 - 3 * Math.Log(HZ(i
     void DrawMeta() {
         Head("04", "METADATA", QX, QT); var m = Song_ ?? new Song(); double x2 = QX + QW * 0.6; string ch = m.ch == "1" ? "mono" : m.ch == "2" ? "stereo" : m.ch;
         Meta("TRACK", QX, x2 - QX - 20, 84, "TITLE", m.title, "ARTIST", m.artist, "ALBUM", m.album, "ALB.ART", m.albumArtist, "NUMBER", m.track, "LENGTH", m.dur > 0 ? Fmt(m.dur) + "." + ((int)(m.dur % 1 * 1000)).ToString("000") : "");
-        Meta("FILE", x2, QX + QW - x2, 92, "CODEC", m.codec, "PROFILE", m.profile, "BITRATE", m.kbps > 0 ? m.kbps.ToString(inv) + " kbps" : "", "SAMPLE", m.rate == "" || m.rate == "0" ? "" : m.rate + " Hz", "CHANNELS", ch, "ENCODING", m.codec == "" ? "" : m.lossless ? "lossless" : "lossy"); if (m.codec != "") Dot(QX + QW - 4, QT + 61 + 5 * QG, 4, Ink(m.lossless ? "good" : "pink"));
+        Meta("FILE", x2, QX + QW - x2, 92, "CODEC", m.codec, "PROFILE", m.profile, "BITRATE", m.kbps > 0 ? m.kbps.ToString(inv) + " kbps" : "", "SAMPLE", m.rate == "" || m.rate == "0" ? "" : m.rate + " Hz", "CHANNELS", ch, "ENCODING", m.codec == "" ? "" : m.lossless ? "lossless" : "lossy"); if (m.codec != "") Dot(x2 + 92 + Wide0("lossless", 14) + 12, QT + 61 + 5 * QG, 4, Ink(m.lossless ? "good" : "pink"));
     }
     void Meta(string title, double x, double w, double lx, params string[] v) {
         Txt(title, x, QT + 30, 12, Ink(SUBINK[K]), true, 1.5); Line(x, QT + 40, x + w, QT + 40, Ink("line"), 1.4);
@@ -567,7 +568,7 @@ static double Db(double v, int i) { return v / 255 * 75 - 85 - 3 * Math.Log(HZ(i
         Stats(DX, DX + 0.847 * (DE - DX), y1, "GRID", "1/16", "L · R", on ? lr[i] + " · " + (100 - lr[i]) : "—", "LOWS", on ? D.lows[i] + " %" : "—", "HIGHS", on ? D.highs[i] + " %" : "—");
     }
     void Strip(int k, double pad, double step, double big, double sy, double cy) {
-        double[] a = Rgb(K == ENDLESS ? "#0b5a4a" : K == TRAVELER ? "#ffb52e" : S("c_pink")), b = Rgb(K == ENDLESS ? "#0fa588" : K == TRAVELER ? "#19d69a" : S("c_mid")), c = Rgb(K == ENDLESS ? "#7fcfbd" : K == TRAVELER ? "#0f8f7c" : S("c_teal"));
+        double[] a = Rgb(K == ENDLESS ? "#0b5a4a" : K == TRAVELER ? "#ffb52e" : K == QUANTUM ? "#ffffff" : S("c_pink")), b = Rgb(K == ENDLESS ? "#0fa588" : K == TRAVELER ? "#19d69a" : K == QUANTUM ? "#2fd6ff" : S("c_mid")), c = Rgb(K == ENDLESS ? "#7fcfbd" : K == TRAVELER ? "#0f8f7c" : K == QUANTUM ? "#0f63b8" : S("c_teal"));
         for (int r = 0; r < 13; r++) { var br = Rgba(r < 7 ? Mix(a, b, r / 6.0) : Mix(b, c, Math.Min(1, (r - 6) / 4.0)), 1); for (int q = 0; q < STRIP && k * STRIP + q < lr.Length; q++) for (int side = 0; side < 2; side++) { double v = dots[((k * STRIP + q) * 2 + side) * 13 + r] / 255.0; if (v >= 0.04) Dot(pad + q * step, cy + (side == 1 ? 1 : -1) * (8 + r * 6.35) * sy, big * (0.4 + 2.5 * v * v * (r > 9 ? 0.75 : 1)), br); } }
         foreach (var s in kicks) if (s >= k * STRIP && s < (k + 1) * STRIP) Rect(pad + (s - k * STRIP) * step - 2, cy - 1, 4, 2, Ink("ink"));
     }
@@ -622,7 +623,7 @@ static double Db(double v, int i) { return v / 255 * 75 - 85 - 3 * Math.Log(HZ(i
         double X = NX, y = 37 + NY, R = GE - 218, more = R - X - 408; Txt("NEXT", X, y, 13, Ink("gray"), false, 1.5); string note = null, from = loading ?? songId; Song s = null;
         if (stopAfter && songId != null) note = "Stops after this track"; else { string id = mode == "track" && queue.Count == 0 && from != null ? from : Follow(1, from); if (id == null || !lib.TryGetValue(id, out s)) note = PlaySongs().Count > 0 ? "End of playlist" : "—"; }
         if (note != null) Txt(note, X + 56, y, 14, Ink("gray"));
-        else { string title = Fit(s.title, s.artist != "" ? 210 + more * 0.6 : 290 + more, 14); double x = X + 56 + Wide(title, 14) + 14; Txt(title, X + 56, y, 14, Ink("ink")); if (s.artist != "" && R - 56 - x > 40) Txt(Fit(s.artist, R - 56 - x, 13), x, y, 13, Ink("gray")); Txt(s.dur > 0 ? Fmt(s.dur) : "—", R, y, 13, Ink("gray"), false, 0, 2); }
+        else { string title = Fit(s.title, s.artist != "" ? 210 + more * 0.6 : 290 + more, 14, 0); double tw = Wide0(title, 14), x = X + 56 + tw + 14; Txt(title, X + 56, y, 14, Ink("ink"), false, 0, 0, -1, 1, K > 0 ? tw : 0); if (s.artist != "" && R - 56 - x > 40) Txt(Fit(s.artist, R - 56 - x, 13), x, y, 13, Ink("gray")); Txt(s.dur > 0 ? Fmt(s.dur) : "—", R, y, 13, Ink("gray"), false, 0, 2); }
         Line(GE - 190, y - 16, GE - 190, y + 6, Ink("line"), 1.4); string[] ids = { "orderDefault", "orderRepeat", "orderTrack", "orderShuffle" }, modes = { "default", "repeat", "track", "shuffle" }; for (int i = 0; i < 4; i++) { string m = modes[i]; Button(ids[i], GE - 152 + 46 * i, 32 + NY, () => SetMode(m), mode == m || m == "shuffle" && mode == "random" ? "mark" : "ink"); }
     }
     void DrawTransport() {
@@ -632,7 +633,7 @@ static double Db(double v, int i) { return v / 255 * 75 - 85 - 3 * Math.Log(HZ(i
         Button("toggle", 84, cy, Toggle, "ink", false, 20, true, paused ? "play" : "pause"); key("stop", 136); key("prev", 182); key("next", 228); if (K == 0) Line(262, 966 + LB, 262, 988 + LB, Ink("line"), 1.4); key("addFiles", 296); key("addFolder", 342); if (K == 0) Line(376, 966 + LB, 376, 988 + LB, Ink("line"), 1.4); Button("mute", 410, cy, Mute);
         double vx = 445 + volume * vw / 100; Line(440, cy, LR, cy, Ink("line"), 2); Line(440, cy, vx, cy, Ink(K > 0 ? "pink" : "ink"), 3); Fader(vx, cy); Hit_(436, 960 + LB, vw + 18, 34, (a, b) => SetVolume((a - 445) / vw * 100), true).tip = "volume"; if (D != null) Hit_(60, 1040 + LB, LW + 8, 28, (a, b) => Seek((a - GL) / LW * dur), true);
         var s = Song_; if (message != "") Txt(Fit(message, LW, 14), GL, 1024 + LB, 14, Ink("mark"));
-        else if (s != null) { string title = Fit(s.title, LW - 150, 14), by_ = ""; double room = LW - 150 - Wide(title, 14); if (s.artist != "" && room > 60) by_ = Fit(s.artist, room - Wide(" - ", 14), 14) + " - "; Txt(by_, GL, 1024 + LB, 14, Ink("ink")); Txt(title, GL + Wide(by_, 14), 1024 + LB, 14, Ink("ink")); }
+        else if (s != null) { string title = Fit(s.title, LW - 150, 14, 0), by_ = ""; double tw = Wide0(title, 14), room = LW - 150 - tw, dash = Wide0(" - ", 14), at = GL, y = 1024 + LB; if (s.artist != "" && room > 60) { by_ = Fit(s.artist, room - dash, 14, 0); double bw = Wide0(by_, 14); at += bw + dash; if (K == 0) Txt(by_ + " - ", GL, y, 14, Ink("ink")); else { Txt(by_, GL, y, 14, Ink("ink"), false, 0, 0, -1, 1, bw); Txt("-", (GL + Math.Min(bw, Wide(by_, 14)) + at) / 2, y, 14, Ink("ink"), false, 0, 1); } } Txt(title, at, y, 14, Ink("ink"), false, 0, 0, -1, 1, K > 0 ? tw : 0); }
         else if (lib.Count == 0 && booted > 0) Txt("Drop music files or folders into this window", GL, 1024 + LB, 14, Ink("mark")); Line(GL, by, LR, by, Ink("line"), 2);
     }
     double[] headX = new double[7]; double headY, headH; int headOn = -1;
@@ -640,8 +641,8 @@ static double Db(double v, int i) { return v / 255 * 75 - 85 - 3 * Math.Log(HZ(i
         string c = seekOn ? "pink" : "gray"; Ellipse(GM + 7, 30, 5.5, Ink(c), 2); Stroke(w => { w.M(GM + 11.5, 34.5); w.L(GM + 16, 39); }, Ink(c), 2, round);
         if (filter != "") { Stroke(w => { w.M(MR - 17, 27); w.L(MR - 7, 37); w.M(MR - 7, 27); w.L(MR - 17, 37); }, Ink("ink"), 2, round); Hit_(MR - 26, 16, 28, 31, (a, b) => CloseSearch()); }
         if (K == 0) Line(GM, 48, MR, 48, Ink(seekOn ? "pink" : "line"), seekOn ? 2 : 1.4); else if (seekOn) Line(GM, 44, MR, 44, Ink("pink"), 2);
-        Flat(); double k = scale / dp, X = ox / dp, Y = oy / dp; int f = BARF[K]; double high, gap, fs = Math.Max(11, 15 * k), x = X + 64 * k, asc = Rise(f, fs, out high, out gap), y; headY = Math.Max(2, Y + 18 * k); headH = high + gap + 0.7 * fs; y = Math.Floor(headY + 0.35 * fs + gap / 2 + 0.5) + asc; int hover = HeadAt(ux, uy);
-        for (int i = 0; i < 6; i++) { double w = Wide(HEADS[i], fs, false, 0.04 * fs, f); headX[i] = x - 0.6 * fs; if (i == headOn || i == hover) Round_(headX[i], headY, w + 1.2 * fs, headH, 4, Ink("node")); Txt(HEADS[i], x, y, fs, Ink("ink"), false, 0.04 * fs, 0, f); if (i == barOn) RoundEdge(headX[i], headY, w + 1.2 * fs, headH, 4, Ink("sd"), 2); x += w + 1.5 * fs; } headX[6] = x - 0.6 * fs;
+        Flat(); double k = scale / dp, X = ox / dp, Y = oy / dp; int f = BARF[K]; double high, gap, fs = Math.Max(11, 15 * k), x = X + 64 * k, asc = Rise(0, fs, out high, out gap), y; headY = Math.Max(2, Y + 18 * k); headH = high + gap + 0.7 * fs; y = Math.Floor(headY + 0.35 * fs + gap / 2 + 0.5) + asc; int hover = HeadAt(ux, uy);
+        for (int i = 0; i < 6; i++) { double w = Wide(HEADS[i], fs, false, 0.04 * fs, f), w0 = Wide(HEADS[i], fs, false, 0.04 * fs, 0); headX[i] = x - 0.6 * fs; if (i == headOn || i == hover) Round_(headX[i], headY, w + 1.2 * fs, headH, 4, Ink("node")); Txt(HEADS[i], x, y, fs, Ink("ink"), false, 0.04 * fs, 0, f); if (i == barOn) RoundEdge(headX[i], headY, w + 1.2 * fs, headH, 4, Ink("sd"), 2); x += w0 + 1.5 * fs; } headX[6] = x - 0.6 * fs;
         if (!seekOn) DrawSeek(); Unflat();
     }
     void DrawSeek() { double k = scale / dp; DrawEdit(seek, ox / dp + (GM + 28) * k, oy / dp + 16 * k, (MR - GM - 56) * k, 31 * k, Math.Max(10, 14 * k), SEEK[K], seekOn); }

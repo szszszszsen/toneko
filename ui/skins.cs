@@ -1,7 +1,7 @@
 // 특수 테마. 색만이 아니라 테두리, 버튼, 글꼴까지 바꾼다. 패널과 글자의 자리는 다른 테마와 똑같이 두고, 비어 있는 틈에만 테두리를 두른다
 using System; using System.Linq; using System.Collections.Generic; using System.Drawing; using System.Drawing.Drawing2D; using System.Drawing.Imaging; using System.IO; using System.Runtime.InteropServices;
 unsafe partial class Full {
-    const int ARCADE = 1, RESPECT = 2, MUSE = 3, EVOLVE = 4, ENDLESS = 5, TRAVELER = 6; static readonly string[] SKINS = { "", "arcade", "respect", "muse", "evolve", "endless", "traveler" };
+    const int ARCADE = 1, RESPECT = 2, MUSE = 3, EVOLVE = 4, ENDLESS = 5, TRAVELER = 6, QUANTUM = 7; static readonly string[] SKINS = { "", "arcade", "respect", "muse", "evolve", "endless", "traveler", "quantum" };
     int K; bool dark; string theme = "pink";   // K: 특수 테마의 번호, 색만 바꾸는 테마는 0
     void Colors() {
         string t; if (!THEMES.TryGetValue(theme, out t)) t = THEMES["pink"]; var q = t.Split('|'); K = Math.Max(0, Array.IndexOf(SKINS, q[1])); dark = q[2] != ""; P.Clear(); foreach (var l in q[3].Split(' ')) { int i = l.IndexOf('='); P[l.Substring(0, i)] = l.Substring(i + 1); } inks.Clear(); Ramp();
@@ -17,9 +17,11 @@ unsafe partial class Full {
         new[] { "*Lato-Regular", "segoeui" }, new[] { "*Lato-Bold", "segoeuib" }, new[] { "*Angle-Regular", "segoeui" }, new[] { "*Angle-Bold", "segoeuib" }, new[] { "seguibl", "ariblk" }, new[] { "trebuc" }, new[] { "trebucbd" }, new[] { "GOTHIC", "segoeui" }, new[] { "GOTHICB", "segoeuib" },
         new[] { "*DejaVuSansMono", "gulim.ttc#1" }, new[] { "*DejaVuSansMono-Bold", "gulim.ttc#1" }, new[] { "@Bahnschrift|400", "*DejaVuSansMono", "gulim.ttc#1" }, new[] { "@Bahnschrift|700", "*DejaVuSansMono-Bold", "gulim.ttc#1" },
         new[] { "@Noto Serif KR|500", "times", "batang.ttc" }, new[] { "@Noto Serif KR|700", "timesbd", "batang.ttc" }, new[] { "@Noto Serif KR|400", "times", "batang.ttc" } };
+    // 글꼴마다 같은 크기에서도 글자 높이가 달라, 기본 글꼴의 높이에 맞추는 배율. 제목에만 쓰는 글꼴은 1
+    static readonly double[] ZOOM = { 1, 1, 1.07, 1.07, 1.07, 1.08, 1.08, 1.08, 1, 1.07, 1.07, 1.14, 1, 1, 1.04, 1.04, 1.03, 1.03, 1, 1, 1.07, 1.07, 1.06, 1.06, 1.06 };
     static readonly HashSet<int> HEAVY_ = new HashSet<int> { 1, 3, 4, 6, 7, 8, 10, 12, 13, 15, 17, 19, 21, 23 };
-    static readonly int[] TEXT = { 0, 18, 9, 22, 14, 5, 5 }, TEXTB = { 1, 19, 10, 23, 15, 7, 6 }, SIGN = { 0, 20, 10, 6, 3, 16, 2 }, SIGNB = { 1, 21, 10, 7, 4, 17, 4 };   // 내용과, 제목·이름표
-    static readonly int[] BODY = { 0, 0, 9, 5, 14, 5, 5 }, BODYB = { 1, 1, 10, 7, 15, 7, 7 }, BARF = { 0, 20, 10, 6, 3, 6, 2 }, SEEK = { 0, 0, 9, 24, 14, 5, 5 }, BTNF = { 0, 20, 9, 5, 3, 5, 2 };   // 메뉴와 창, 메뉴 줄, 검색 칸, 창의 단추
+    static readonly int[] TEXT = { 0, 18, 9, 22, 14, 5, 5, 5 }, TEXTB = { 1, 19, 10, 23, 15, 7, 6, 7 }, SIGN = { 0, 20, 10, 6, 3, 16, 2, 3 }, SIGNB = { 1, 21, 10, 7, 4, 17, 4, 4 };   // 내용과, 제목·이름표
+    static readonly int[] BODY = { 0, 0, 9, 5, 14, 5, 5, 5 }, BODYB = { 1, 1, 10, 7, 15, 7, 7, 7 }, BARF = { 0, 20, 10, 6, 3, 6, 2, 3 }, SEEK = { 0, 0, 9, 24, 14, 5, 5, 5 }, BTNF = { 0, 20, 9, 5, 3, 5, 2, 3 };   // 메뉴와 창, 메뉴 줄, 검색 칸, 창의 단추
     int Font_(bool bold, double sp) { return (sp > 0 ? bold ? SIGNB : SIGN : bold ? TEXTB : TEXT)[K]; }
     static bool Hangul(string s) { foreach (char c in s) if (c >= 0x3131 && c <= 0xD7A3) return true; return false; }
 
@@ -65,7 +67,7 @@ unsafe partial class Full {
         string of = theme + W + "x" + H + (K == RESPECT ? coverOf : ""); double x0 = -ox / scale, y0 = -oy / scale, w = W / scale, h = H / scale;
         if (of != stageOf) {
             DropStage(); IntPtr main = rt; V.Ok(V.F<MkCompat>(win, 12)(win, null, null, null, 0, out stageRt)); V.Ok(V.F<MkOut>(stageRt, 57)(stageRt, out stageBmp)); rt = stageRt; V.F<Do0>(rt, 48)(rt); Clear("bg"); Base();
-            if (K == ARCADE) StageArcade(x0, y0, w, h); else if (K == RESPECT) StageRespect(x0, y0, w, h); else if (K == MUSE) StageMuse(x0, y0, w, h); else if (K == EVOLVE) StageEvolve(x0, y0, w, h); else if (K == ENDLESS) StageEndless(x0, y0, w, h); else StageTraveler(x0, y0, w, h);
+            if (K == ARCADE) StageArcade(x0, y0, w, h); else if (K == RESPECT) StageRespect(x0, y0, w, h); else if (K == MUSE) StageMuse(x0, y0, w, h); else if (K == EVOLVE) StageEvolve(x0, y0, w, h); else if (K == ENDLESS) StageEndless(x0, y0, w, h); else if (K == TRAVELER) StageTraveler(x0, y0, w, h); else StageQuantum(x0, y0, w, h);
             V.Ok(V.F<EndD>(rt, 49)(rt, null, null)); if (K == ARCADE) LampArcade(); rt = main; stageOf = of;
         }
         Set(new M32(1, 0, 0, 1, 0, 0)); var all = new F4(0, 0, W, H); V.F<DBmp>(rt, 26)(rt, stageBmp, ref all, 1, 0, null); Base();
@@ -77,9 +79,9 @@ unsafe partial class Full {
         switch (K) {
             case ARCADE: {
                 double i = gr ? 12 : 15, t = y - 17, w = 78 + i + name.Length * 12; l = x - i; IntPtr g = Shape(q => { q.M(l, t + 4); q.L(l + 4, t); q.L(l + w - 34, t); q.L(l + w - 24, t + 8); q.L(l + w, t + 8); q.L(l + w, t + 24); q.L(l, t + 24); }, true); Paint1(g, Down_(t, t + 24, "#2f8ec4", "#14587f", "#0c3249")); Edge1(g, Ink("#5cbce8aa"), 1); Marshal.Release(g);
-                Txt(no, x, y, 14, Ink("#9fe8ff"), true, 0, 0, 21, 1.2); Txt(name, x + 36, y, 14, Ink("#ffffff"), true, 0.8, 0, 21, 1.2); break;
+                Txt(no, x, y, 14 / ZOOM[21], Ink("#9fe8ff"), true, 0, 0, 21, 1.2); Txt(name, x + 36, y, 14 / ZOOM[21], Ink("#ffffff"), true, 0.8, 0, 21, 1.2); break;
             }
-            case RESPECT: Rect(l, y - 20, 4, 27, Ink("#ff9a2e")); Line(x, y + 8, no == "01" ? x + 150 : no == "06" ? LR : z, y + 8, Ink("#ffffff40"), 1.2); Txt(no, x, y, 14, Ink("#ffc629"), false, 0, 0, 10); Txt(name, x + 36, y, 15, Ink("#f2f3f5"), false, 0.6, 0, 10); break;
+            case RESPECT: Rect(l, y - 20, 4, 27, Ink("#ff9a2e")); Line(x, y + 8, no == "01" ? x + 150 : no == "06" ? LR : z, y + 8, Ink("#ffffff40"), 1.2); Txt(no, x, y, 14 / ZOOM[10], Ink("#ffc629"), false, 0, 0, 10); Txt(name, x + 36, y, 15 / ZOOM[10], Ink("#f2f3f5"), false, 0.6, 0, 10); break;
             case MUSE: {
                 if (no == "01") z = x + 150; double mid = x + Wide(no, 12.5, false, 0, 12) / 2; Gem(mid, y - 4.5, 14.5, "#c8061a"); Dash("#141213", 1.2, false, mid + 14.5, y - 4.5, mid + 27, y + 8, z, y + 8); Txt(no, x, y, 12.5, Ink("#ffffff"), false, 0, 0, 12); Txt(name, x + 36, y, 15, Ink("#141213"), false, 1, 0, 12); break;
             }
@@ -91,10 +93,15 @@ unsafe partial class Full {
                 double wide = 78 + name.Length * 12.4, r = l + wide; if (no == "01") z = r + 30; Facet("#ffffff", l + 10, y - 20, r + 10, y - 20, r - 8, y + 8, l, y + 8, l, y - 10);
                 double[] p = { l, y + 7, r - 8, y + 7, r + 4, y - 11, z, y - 11, z, y - 9.4, r + 6.5, y - 9.4, r - 5.5, y + 11, l, y + 11 }; Fill(q => { for (int i = 0; i < p.Length; i += 2) q.L(p[i], p[i + 1]); }, Across(l, r, "#ff4f7d", "#c4164a"));
                 for (int i = 0; r + 16 + i * 7 < z; i++) for (int j = 0; j < 2; j++) if ((i * 7 + j * 5) % 11 < 7) Dot(r + 16 + i * 7, y - 4 + j * 6, 1.5, Ink(i % 9 < 6 ? "#ff6b95" : "#2fc4a6", Math.Max(0.1, 0.7 - i / 34.0)));
-                Txt(no, x, y, 14, Ink("#0a8a72"), false, 0, 0, 17); double at = x + 36; int half = name == "PLAYLIST" || name == "METADATA" ? 4 : name == "SPECTROGRAM" ? 7 : 1;
-                for (int i = 0; i < name.Length; i++) { string c = name.Substring(i, 1); int f = i > 0 && i < half ? 16 : 17; Txt(c, at, y, 15.5, i < half ? Down_(y - 11, y + 1, "#ff4f7d", "#c4164a") : Down_(y - 11, y + 1, "#0f5a4c", "#08201b"), false, 0, 0, f); double w = Wide(c, 15.5, false, 0, f); if (c == "O") Dot(at + w / 2, y - 5.6, 2.3, Ink("#ec2f66")); at += w + 0.7; } break;
+                Txt(no, x, y, 14 / ZOOM[17], Ink("#0a8a72"), false, 0, 0, 17); double at = x + 36; int half = name == "PLAYLIST" || name == "METADATA" ? 4 : name == "SPECTROGRAM" ? 7 : 1;
+                for (int i = 0; i < name.Length; i++) { string c = name.Substring(i, 1); int f = i > 0 && i < half ? 16 : 17; Txt(c, at, y, 15.5 / ZOOM[f], i < half ? Down_(y - 11, y + 1, "#ff4f7d", "#c4164a") : Down_(y - 11, y + 1, "#0f5a4c", "#08201b"), false, 0, 0, f); double w = Wide(c, 15.5 / ZOOM[f], false, 0, f); if (c == "O") Dot(at + w / 2, y - 5.6, 2.3, Ink("#ec2f66")); at += w + 0.7; } break;
             }
-            default: { l += 5; double t = y - 16, r = x + 58 + name.Length * 11.5; Facet("#0f1a16", l, t, r, t, r, y - 2, r - 8, y + 6, l, y + 6); Stroke(w => { w.M(l, y + 6); w.L(r - 8, y + 6); w.L(r, y - 2); w.L(r, y - 9); }, Ink("#19d69a"), 1.6, IntPtr.Zero); Txt(no, x, y, 14, Ink("#ffb52e"), false, 0, 0, 3); Mark(x + 26, y - 5, 3.3, 1.5); Txt(name, x + 36, y, 15, Ink("#2be3a7"), false, 0.8, 0, 2); break; }
+            case QUANTUM: {   // 비스듬한 제목판과 기울인 글자, 오른쪽으로 사라지는 선
+                double t = y - 15, d = y + 8, wide = Wide(name, 17, false, 0.5, 8) * 1.08, r = x + 36 + wide + 14; double[] p = { l + 11, t, r + 7, t, r, d, l + 4, d }; IntPtr g = Shape(q => { for (int i = 0; i < 8; i += 2) q.L(p[i], p[i + 1]); }, true); Paint1(g, Down_(t, d, "#0f4f94", "#0a2c5a", "#071c3c")); Edge1(g, Across(l, r, "#9ff0ff", "#2fd6ff", "#1f8fff"), 1.5); Marshal.Release(g);
+                if (no != "01") Rect(r + 8, d - 0.7, Math.Max(0, z - r - 8), 1.4, Across(r + 8, z, "#2fa9e8", "#2fa9e800")); var was = now; Action<string, double, double, IntPtr> lean = (s, at, k, br) => { Set(new M32(was.a * k, 0, -0.2 * was.d, was.d, was.e + at * was.a, was.f + y * was.d)); Txt(s, 0, 0, 17, br, false, 0.5, 0, 8); Set(was); };
+                lean(no, x, 1, Ink("#ffe63c")); lean(name, x + 36, 1.08, Down_(-12, 1, "#ffffff", "#ffffff", "#a9ecff")); break;
+            }
+            default: { l += 5; double t = y - 16, r = x + 58 + name.Length * 11.5; Facet("#0f1a16", l, t, r, t, r, y - 2, r - 8, y + 6, l, y + 6); Stroke(w => { w.M(l, y + 6); w.L(r - 8, y + 6); w.L(r, y - 2); w.L(r, y - 9); }, Ink("#19d69a"), 1.6, IntPtr.Zero); Txt(no, x, y, 14 / ZOOM[3], Ink("#ffb52e"), false, 0, 0, 3); Mark(x + 26, y - 5, 3.3, 1.5); Txt(name, x + 36, y, 15 / ZOOM[2], Ink("#2be3a7"), false, 0.8, 0, 2); break; }
         }
     }
     string Lamp(string k) {
@@ -103,22 +110,22 @@ unsafe partial class Full {
             case ARCADE: return k == "MOMENTARY" || k == "INTEGRATED" ? "#2ce89a" : k == "RMS MAX" || k == "TEMPO" ? "#ff77b8" : k == "KEY" || k == "SCALE" ? "#f5d32a" : k == "TRACK" ? "#62d8ff" : "ink";
             case RESPECT: return "ink"; case MUSE: return k == "KEY" || k == "SCALE" || k == "TEMPO" || k == "TRACK" ? "#c8061a" : "#141213";
             case EVOLVE: return gold || k == "GRID" ? "#ffcb1f" : k == "TEMPO" || k == "RMS MAX" ? "#ff6480" : "#ffffff"; case ENDLESS: return k == "TEMPO" || k == "RMS MAX" ? "#d81f55" : gold || k == "GRID" ? "#0a8a6c" : "#0d2a25";
-            case TRAVELER: return k == "RMS MAX" ? "#ff5a6e" : gold || k == "TEMPO" || k == "GRID" ? "#ffb52e" : "#f4f7f5";
+            case QUANTUM: return k == "RMS MAX" ? "#ff6a5c" : gold || k == "TEMPO" || k == "GRID" ? "#ffe63c" : "#ffffff"; case TRAVELER: return k == "RMS MAX" ? "#ff5a6e" : gold || k == "TEMPO" || k == "GRID" ? "#ffb52e" : "#f4f7f5";
         }
         return "ink";
     }
-    static readonly string[] LABEL = { "gray", "#ffa24a", "#a4a8ae", "#6d696c", "#b3b8c0", "#546b66", "#1cc48c" }, BOXINK = { "gray", "#9ccfe4", "#d9dbde", "#141213", "#eef0f3", "#0d2a25", "#1cc48c" }, SUBINK = { "mark", "mark", "#ffffff", "#c8061a", "#ff5f7b", "#d81f55", "#ffb52e" }, RULE = { "faint", "#2a343a", "#ffffff24", "#0000001c", "#ffffff1f", "#0d2a251f", "#19d69a30" }, METAK = { "gray", "#ffa24a", "", "#8a0606", "#ffb92e", "#0a8a6c", "#1cc48c" };
-    static readonly string[] METAR = { "#f5c723", "#f9ab35", "#fb8f4c", "#fb7668", "#f7608a", "#ee52a6" }, LIT = { "mark", "mark", "mark", "mark", "mark", "#ec2f66", "#ffb52e" }, BEATINK = { "pink", "#ffffff", "", "pink", "#ffd21f", "#0d2a25", "#19f0d8" }, HALOK = { "pink", "#bfe9ff", "#ffb52e", "#ea0616", "#ffb31f", "#0fa588", "#19d69a" };
-    static readonly string[][] ARCK = { new[] { "pink", "sd", "teal" }, new[] { "#ffa24a", "#2fc8ff", "#ff62ad" }, new[] { "#ff5f8f", "#ffc629", "#f5f4f4" }, new[] { "#141213", "#c8061a", "#8f8a8d" }, new[] { "#ff2f55", "#ff8a2a", "#e9eef2" }, new[] { "#ec2f66", "#0d2a25", "#0fa588" }, new[] { "#ffb52e", "#19d69a", "#f4f7f5" } };
-    static readonly int[] STATF = { 0, 20, 10, 6, 3, 17, 2 }, VALF = { 0, 21, 9, 12, 4, 17, 3 }; static readonly double[] STATPX = { 13, 13, 12.5, 12, 13, 11.5, 13 }, STATSP = { 1.5, 1.5, 0, 1, 0.8, 0.6, 0.8 }, VALPX = { 20, 20, 21, 20, 21, 19, 20 };
+    static readonly string[] LABEL = { "gray", "#ffa24a", "#a4a8ae", "#6d696c", "#b3b8c0", "#546b66", "#1cc48c", "#4cc4ee" }, BOXINK = { "gray", "#9ccfe4", "#d9dbde", "#141213", "#eef0f3", "#0d2a25", "#1cc48c", "#a9dcf5" }, SUBINK = { "mark", "mark", "#ffffff", "#c8061a", "#ff5f7b", "#d81f55", "#ffb52e", "#ffe63c" }, RULE = { "faint", "#2a343a", "#ffffff24", "#0000001c", "#ffffff1f", "#0d2a251f", "#19d69a30", "#2b5f9445" }, METAK = { "gray", "#ffa24a", "", "#8a0606", "#ffb92e", "#0a8a6c", "#1cc48c", "#4cc4ee" };
+    static readonly string[] METAR = { "#f5c723", "#f9ab35", "#fb8f4c", "#fb7668", "#f7608a", "#ee52a6" }, LIT = { "mark", "mark", "mark", "mark", "mark", "#ec2f66", "#ffb52e", "#ffe63c" }, BEATINK = { "pink", "#ffffff", "", "pink", "#ffd21f", "#0d2a25", "#19f0d8", "#8feaff" }, HALOK = { "pink", "#bfe9ff", "#ffb52e", "#ea0616", "#ffb31f", "#0fa588", "#19d69a", "#1f9bff" };
+    static readonly string[][] ARCK = { new[] { "pink", "sd", "teal" }, new[] { "#ffa24a", "#2fc8ff", "#ff62ad" }, new[] { "#ff5f8f", "#ffc629", "#f5f4f4" }, new[] { "#141213", "#c8061a", "#8f8a8d" }, new[] { "#ff2f55", "#ff8a2a", "#e9eef2" }, new[] { "#ec2f66", "#0d2a25", "#0fa588" }, new[] { "#ffb52e", "#19d69a", "#f4f7f5" }, new[] { "#2fd6ff", "#ffe63c", "#f2f8ff" } };
+    static readonly int[] STATF = { 0, 20, 10, 6, 3, 17, 2, 3 }, VALF = { 0, 21, 9, 12, 4, 17, 3, 4 }; static readonly double[] STATPX = { 13, 13, 13, 13, 13, 13, 13, 13 }, STATSP = { 1.5, 1.5, 0, 1, 0.8, 0.6, 0.8, 0.6 }, VALPX = { 20, 20, 20, 20, 20, 20, 20, 20 };
     void Stat(string label, string val, double x, double y) {
-        if (isStill) { if (K == RESPECT) { double w = Wide(label, 12.5, false, 0, 10) + 28, a = x - 7, b = y - 13.5; Facet("#ffffff26", a, b, a + w - 11, b, a + w, b + 18, a, b + 18); Txt(label, x, y, 12.5, Ink("#ffffff"), false, 0, 0, 10); } else Txt(label, x, y, STATPX[K], Ink(LABEL[K]), false, STATSP[K], 0, STATF[K]); }
+        if (isStill) { if (K == RESPECT) { double w = Wide(label, 13, false, 0, 10) + 26, a = x - 7, b = y - 13.5; Facet("#ffffff26", a, b, a + w - 11, b, a + w, b + 18, a, b + 18); Txt(label, x, y, 13, Ink("#ffffff"), false, 0, 0, 10); } else Txt(label, x, y, STATPX[K], Ink(LABEL[K]), false, STATSP[K], 0, STATF[K]); }
         if (!live) return; double max = label == "TRACK" ? 96 : 0; int f = VALF[K]; string c = Lamp(label); if (K == RESPECT) { bool pink = label == "TEMPO" || label == "RMS MAX", gold = label == "MOMENTARY" || label == "INTEGRATED" || label == "TRACK" || label == "KEY" || label == "SCALE"; f = gold || pink ? 10 : 9; c = gold ? "#ffd02e" : pink ? "#ff86bd" : "#ffffff"; } Txt(val, x, y + 28, VALPX[K], Ink(c), false, 0, 0, f, K == ARCADE ? 1.1 : 1, max);
     }
     void KeyMark() {
-        switch (K) { case ARCADE: Rect(64, 106, 18, 18, Ink("#f5d32a")); break; case RESPECT: Rect(64, 114, 20, 2, Ink("#ffc629")); break; case MUSE: Facet("#8a0606", 66, 104, 78, 115, 66, 126); break; case EVOLVE: Key3d(64, 106, 18, 18, 4, true); break; case ENDLESS: Target(73, 115, 10, "#ec2f66"); break; case TRAVELER: Mark(73, 115, 5.2, 2.7); break; default: Rect(64, 106, 18, 18, Ink("fill")); break; }
+        switch (K) { case ARCADE: Rect(64, 106, 18, 18, Ink("#f5d32a")); break; case RESPECT: Rect(64, 114, 20, 2, Ink("#ffc629")); break; case MUSE: Facet("#8a0606", 66, 104, 78, 115, 66, 126); break; case EVOLVE: Key3d(64, 106, 18, 18, 4, true); break; case ENDLESS: Target(73, 115, 10, "#ec2f66"); break; case TRAVELER: Mark(73, 115, 5.2, 2.7); break; case QUANTUM: Facet("#2fd6ff", 69, 106, 84, 106, 79, 124, 64, 124); break; default: Rect(64, 106, 18, 18, Ink("fill")); break; }
     }
-    static readonly int[] KEYF = { 1, 21, 9, 11, 13, 17, 3 }; static readonly double[] KEYPX = { 20, 20, 20, 20, 19, 19, 19 };
+    static readonly int[] KEYF = { 1, 21, 9, 11, 13, 17, 3, 4 }; static readonly double[] KEYPX = { 20, 20, 20, 20, 21, 20, 20, 20 };
     void Platter() {
         switch (K) {
             case RESPECT: break;
@@ -126,7 +133,7 @@ unsafe partial class Full {
                 ArcLine(182, 0, 7, "#ffffff", 104, 0.55, false); double st = 2 * PI / 20; for (int i = 0; i < 20; i++) { double a = i * st + PI / 20; var p = Polar(a, 134); var q = Polar(a + 0.09, 230); if (i % 2 == 1) Fill(w => { w.Arc(CX, CY, 230, a + 0.09, a + 0.09 + st); w.Back(CX, CY, 134, a + st, a); }, Ink("#0000000a")); Line(p.x, p.y, q.x, q.y, Ink("#12a5a855"), 1.2); }
                 ArcLine(230, 0, 7, "#12a5a8", 1.2, 0.6, false); break;
             }
-            case EVOLVE: ArcLine(139, 0, 7, "#ff3a5c", 2, 0.7, false); break; case ENDLESS: Dot(CX, CY, 128, Ink("#ffffff")); Circle(138, Ink("#0d2a25"), 4); break;
+            case EVOLVE: ArcLine(139, 0, 7, "#ff3a5c", 2, 0.7, false); break; case QUANTUM: for (int i = 0; i < 4; i++) ArcLine(133 + i * 1.5, 0, 7, "#1f8fff", 6 + i * 5, 0.11, false); break; case ENDLESS: Dot(CX, CY, 128, Ink("#ffffff")); Circle(138, Ink("#0d2a25"), 4); break;
             case TRAVELER:
                 Dot(CX, CY, 128, Ink("#020504")); Circle(135, Ink("#121a17"), 13); Circle(142, Ink("#aeb7b3"), 2.4); for (int i = 0; i < 4; i++) { double a = i * PI / 2 + PI / 4; ArcLine(135.5, a - 0.2, a + 0.2, "#19d69a", 6, 1, false); }
                 Stroke(w => { for (int i = 0; i < 120; i++) if (i % 30 != 0) { F2 p = Polar(i * PI / 60, 224), q = Polar(i * PI / 60, 230); w.M(p.x, p.y); w.L(q.x, q.y); } }, Ink("#1c5a45"), 1.6, IntPtr.Zero); break;
@@ -137,11 +144,11 @@ unsafe partial class Full {
         switch (K) {
             case ARCADE: ArcLine(130, 0, 7, "#eaf8ff", 17, 0.05, false); ArcLine(130, 0, 7, "#eaf8ff", 12, 0.09, false); ArcLine(130, 0, 7, "#eaf8ff", 8, 0.16, false); ArcLine(130, 0, 7, "#eaf8ff", 4.5, 1, false); for (int i = 0; i < 4; i++) { double a = PI * (i / 2.0 + 0.25); ArcLine(244, a - 0.42, a + 0.42, "#dfe7ea", 3, 1, false); } break;
             case RESPECT: Circle(130, Ink("#ffffff"), 3); break; case MUSE: Circle(129, Ink("#ffffff"), 9); Circle(134, Ink("#141213"), 1.4); Circle(124.5, Ink("#141213"), 1.4); break; case EVOLVE: Circle(131, Ink("#0a0a0c"), 9); Circle(125.5, Ink("#e9eef2"), 2); break;
-            case ENDLESS: Circle(129.5, Slant(CX - 90, CY - 90, CX + 90, CY + 90, "#ffffff", "#8b9299", "#f2f5f7", "#6b7278", "#d5dade"), 8); Circle(125.2, Ink("#14181c"), 1.4); break; case TRAVELER: Circle(127.5, Ink("#d5dbd8"), 3); break;
+            case ENDLESS: Circle(129.5, Slant(CX - 90, CY - 90, CX + 90, CY + 90, "#ffffff", "#8b9299", "#f2f5f7", "#6b7278", "#d5dade"), 8); Circle(125.2, Ink("#14181c"), 1.4); break; case TRAVELER: Circle(127.5, Ink("#d5dbd8"), 3); break; case QUANTUM: Circle(131.5, Ink("#1f9bff"), 3.4); Circle(127.6, Ink("#050b18"), 4.4); Circle(124.6, Ink("#ffffff"), 2.4); break;
         }
     }
-    static readonly double[][] NOTER = { new[] { 20, 0.13, 13, 0.26, 6, 1 }, new[] { 20, 0.13, 13, 0.26, 6, 1 }, new[] { 18, 0.18, 10.5, 1, 7.5, 1 }, new[] { 21, 0.16, 13, 1, 10, 1 }, new[] { 19, 0.22, 11.5, 1, 8.5, 1, 6, 1, 2.6, 1 }, new[] { 18, 0.14, 10.5, 1, 7.5, 1, 4.5, 1 }, new[] { 19, 0.2, 11, 1, 8, 1, 4.5, 1 } };
-    static readonly string[][] NOTEC = { null, null, new[] { "#ffd9a0", "#ffffff", "#ff3f75" }, new[] { "#ea0616", "#ffffff", "#c8061a" }, new[] { "#ffb31f", "#ffffff", "#6d6a6c", "#ffffff", "#2a2527" }, new[] { "#0fa588", "#0d2a25", "#ffffff", "#ec2f66" }, new[] { "#19f0d8", "#f4f7f5", "#0d1512", "#19f0d8" } };
+    static readonly double[][] NOTER = { new[] { 20, 0.13, 13, 0.26, 6, 1 }, new[] { 20, 0.13, 13, 0.26, 6, 1 }, new[] { 18, 0.18, 10.5, 1, 7.5, 1 }, new[] { 21, 0.16, 13, 1, 10, 1 }, new[] { 19, 0.22, 11.5, 1, 8.5, 1, 6, 1, 2.6, 1 }, new[] { 18, 0.14, 10.5, 1, 7.5, 1, 4.5, 1 }, new[] { 19, 0.2, 11, 1, 8, 1, 4.5, 1 }, new[] { 20, 0.2, 11.5, 1, 9, 1, 5.5, 1, 2.6, 1 } };
+    static readonly string[][] NOTEC = { null, null, new[] { "#ffd9a0", "#ffffff", "#ff3f75" }, new[] { "#ea0616", "#ffffff", "#c8061a" }, new[] { "#ffb31f", "#ffffff", "#6d6a6c", "#ffffff", "#2a2527" }, new[] { "#0fa588", "#0d2a25", "#ffffff", "#ec2f66" }, new[] { "#19f0d8", "#f4f7f5", "#0d1512", "#19f0d8" }, new[] { "#1f9bff", "#ffffff", "#0a1526", "#2fd6ff", "#ffffff" } };
     void Note_(double x, double y) { var r = NOTER[K]; for (int i = 0; i < r.Length / 2; i++) { string c = NOTEC[K] != null ? NOTEC[K][i] : i == 2 && dark ? "#ffffff" : HALOK[K]; if (K == MUSE) { double q = r[2 * i]; Fill(w => { w.L(x, y - q); w.L(x + q, y); w.L(x, y + q); w.L(x - q, y); }, Ink(c, r[2 * i + 1] * lines)); } else Dot(x, y, r[2 * i], Ink(c, r[2 * i + 1] * lines)); } }
     void RowK(double x, double y, double w, double h) {
         switch (K) {
@@ -150,6 +157,7 @@ unsafe partial class Full {
             case MUSE: Facet("#111011", x, y, x + w, y, x + w, y + h, x, y + h); Rect(x, y, 3, h, Ink("#ea0616")); Facet("#ea0616", x + w, y + h - 9, x + w, y + h, x + w - 9, y + h); break;
             case EVOLVE: Rect(x, y, w, h, Across(x, x + w, "#a3112c", "#5c0c1c", "#1f0d14")); Rect(x, y, w, 1.2, Ink("#ff5f7b")); Rect(x, y + h - 1.2, w, 1.2, Ink("#ff5f7b")); Rect(x, y, 3, h, Ink("#ffcb1f")); break;
             case ENDLESS: { double r = h / 2; Fill(q => { q.L(x, y); q.L(x + w - r, y); q.Arc(x + w - r, y + r, r, -PI / 2, PI / 2); q.L(x, y + h); }, Across(x, x + w, "#ec2f66", "#ff6b95")); break; }
+            case QUANTUM: Rect(x, y, w, h, Across(x, x + w, "#0d6fc4", "#0a3f7c", "#07213f")); Frame(x + 0.6, y + 0.6, w - 1.2, h - 1.2, Ink("#4fdcff"), 1.2); Rect(x, y, 4, h, Ink("#ffffff")); break;
             case TRAVELER: Rect(x, y, w, h, Across(x, x + w, "#04140e", "#0a4a36")); Rect(x, y, w, 1.2, Ink("#19d69a")); Rect(x, y + h - 1.2, w, 1.2, Ink("#19d69a")); Rect(x + w - 4, y, 4, h, Ink("#2bf0c0")); break;
             default: Rect(x, y, w, h, Ink("fill")); break;
         }
@@ -160,22 +168,23 @@ unsafe partial class Full {
             case MUSE: Rect(x, y, w, h, Ink("#ffffffb0")); Dash("#141213", 1.2, false, x + w, y, x, y, x, y + h - 14, x + 14, y + h, x + w, y + h); Dash("#14121366", 1.2, true, x + w, y, x + w, y + h); break;
             case EVOLVE: Rect(x, y, w, h, Ink("#00000085")); Frame(x, y, w, h, Ink("#4a505a"), 1); Stroke(q => { for (int i = 0; i < 4; i++) { double a = i == 1 || i == 2 ? x + w : x, b = i > 1 ? y + h : y, p = a == x ? 9 : -9, r = b == y ? 9 : -9; q.M(a + p, b); q.L(a, b); q.L(a, b + r); } }, Ink("#ffffff"), 1.8, IntPtr.Zero); break;
             case ENDLESS: { double r = Math.Min(9, w / 4); Round_(x, y, w, h, r, Ink("#ffffff")); RoundEdge(x, y, w, h, r, Ink("#8fb3a9"), 1.4); break; }
+            case QUANTUM: Rect(x, y, w, h, Ink("#030814")); Frame(x, y, w, h, Ink("#1c4672"), 1); Rect(x, y - 0.8, w, 1.6, Across(x, x + w, "#2fd6ff", "#1f8fff40")); Rect(x, y + h - 0.8, w, 1.6, Across(x, x + w, "#1f8fff40", "#2fd6ff")); break;
             case TRAVELER: { Rect(x, y, w, h, Ink("#020504")); Frame(x, y, w, h, Ink("#1f5a46"), 1.2); double n = Math.Min(8, w / 3); Facet("#19d69a", x + w - n, y, x + w, y, x + w, y + n); Facet("#19d69a", x, y + h - n, x + n, y + h, x, y + h); break; }
             default: Frame(x, y, w, h, Ink("line"), 1.5); break;
         }
-        if (title != null) Txt(title, x + 14, y + 23, 13, Ink(BOXINK[K]), false, 1.5);
+        if (title != null) Txt(title, x + 14, y + 23, 13, Ink(BOXINK[K]), false, 1.5, 0, -1, 1, K > 0 ? title.Length * 9.327 : 0);   // 옆 글자에 닿지 않게 기본 테마의 폭까지만
     }
     static readonly double[][] GAUGE = new[] { "#fff3c4", "#ffe04a", "#ffc629", "#ffa23a", "#ff7f5a", "#ff5a7a" }.Select(Rgb).ToArray(); static readonly double[] MVU1 = { 20, 18, 19 }, MVU2 = { 186, 182, 184 }, EVU1 = { 10, 80, 66 }, EVU2 = { 96, 212, 184 };
     IntPtr VuInk(int i, double d) {
         double v = i / 35.0; switch (K) {
             case RESPECT: { double u = v * 5; int k = Math.Min(4, (int)Math.Floor(u)); return Rgba(Mix(GAUGE[k], GAUGE[k + 1], u - k), 1); } case MUSE: return v < 0.18 ? Ink("#ea0616") : Rgba(Mix(MVU1, MVU2, (v - 0.18) / 0.82), 1); case EVOLVE: return Ink(v < 0.18 ? "#ff2f55" : v < 0.36 ? "#ff8a2a" : "#ffd21f");
-            case ENDLESS: return v < 0.18 ? Ink("#ec2f66") : Rgba(Mix(EVU1, EVU2, (v - 0.18) / 0.82), 1); case TRAVELER: return Ink(v < 0.18 ? "#ff5a6e" : v < 0.36 ? "#ffb52e" : "#19d69a");
+            case ENDLESS: return v < 0.18 ? Ink("#ec2f66") : Rgba(Mix(EVU1, EVU2, (v - 0.18) / 0.82), 1); case QUANTUM: return Ink(v < 0.18 ? "#ffe63c" : v < 0.36 ? "#b8f3ff" : "#27c9f5"); case TRAVELER: return Ink(v < 0.18 ? "#ff5a6e" : v < 0.36 ? "#ffb52e" : "#19d69a");
         }
         return Ink(d > -6 ? "ink" : d > -18 ? "pink" : d > -30 ? "sd" : "low");
     }
-    IntPtr Bar() { switch (K) { case 0: return Ink("ink"); case ARCADE: return Ink("pink"); case RESPECT: return Across(GL, LR, "#ffc91f", "#ff7a2a"); case MUSE: return Ink("#c8061a"); case EVOLVE: return Across(GL, LR, "#b3122f", "#ff3a5c"); case ENDLESS: return Across(GL, LR, "#ec2f66", "#0fa588"); } return Across(GL, LR, "#0b7a55", "#19f0d8"); }
+    IntPtr Bar() { switch (K) { case 0: return Ink("ink"); case ARCADE: return Ink("pink"); case RESPECT: return Across(GL, LR, "#ffc91f", "#ff7a2a"); case MUSE: return Ink("#c8061a"); case EVOLVE: return Across(GL, LR, "#b3122f", "#ff3a5c"); case ENDLESS: return Across(GL, LR, "#ec2f66", "#0fa588"); case QUANTUM: return Across(GL, LR, "#1270d0", "#6fe9ff"); } return Across(GL, LR, "#0b7a55", "#19f0d8"); }
     void Fader(double x, double y) {
-        switch (K) { case RESPECT: Rect(x - 2.5, y - 8, 5, 16, Ink("#ffffff")); break; case MUSE: Gem(x, y, 8, "#141213"); break; case EVOLVE: Key3d(x - 5, y - 9, 10, 18, 3, true); break; case ENDLESS: Dot(x, y, 8.5, Ink("#ffffff")); Target(x, y, 7, "#ec2f66"); break; case TRAVELER: Key(x - 5, y - 9, 10, 18, false); Rect(x - 1, y - 6, 2, 12, Ink("#0c8a63")); break; default: Dot(x, y, 5, Ink("ink")); break; }
+        switch (K) { case RESPECT: Rect(x - 2.5, y - 8, 5, 16, Ink("#ffffff")); break; case MUSE: Gem(x, y, 8, "#141213"); break; case EVOLVE: Key3d(x - 5, y - 9, 10, 18, 3, true); break; case ENDLESS: Dot(x, y, 8.5, Ink("#ffffff")); Target(x, y, 7, "#ec2f66"); break; case QUANTUM: Facet("#ffffff", x - 2.5, y - 9, x + 7.5, y - 9, x + 2.5, y + 9, x - 7.5, y + 9); Facet("#1f8fff", x + 1, y - 6, x + 3, y - 6, x - 1, y + 6, x - 3, y + 6); break; case TRAVELER: Key(x - 5, y - 9, 10, 18, false); Rect(x - 1, y - 6, 2, 12, Ink("#0c8a63")); break; default: Dot(x, y, 5, Ink("ink")); break; }
     }
     static readonly HashSet<string> CTRL = new HashSet<string> { "fineEarlier", "fineLater", "beatEarlier", "beatLater", "tempoHalf", "tempoDouble", "beatReset" };   // BEAT CORRECTION의 작은 버튼
     string Keycap(string id, double half, bool main, bool picked, bool over, bool off, bool p) {   // 버튼 바탕을 그리고 아이콘 색을 돌려준다
@@ -191,6 +200,10 @@ unsafe partial class Full {
             case MUSE: { double r = main ? 20 : top ? 18 : Math.Min(half + 4, 18); if (main || picked || hot && !off) Gem(0, 0, r, main ? hot ? "#ea0616" : "#c8061a" : picked ? "#111011" : "#dcd8da"); return main || picked ? "#ffffff" : null; }
             case EVOLVE: { double w = top ? 17 : fix ? Math.Min(half, 15) : 18, h = top ? 14 : fix ? 13 : 17; if (!fix || hot) Key3d(-w, -h, w * 2, h * 2, 5, main || picked || hot && !off); return main || picked || hot ? "#ffffff" : off ? null : id == "beatReset" ? "#ffcb1f" : "#e8ebef"; }
             case ENDLESS: { double r = main ? 19 : top ? 17 : fix ? Math.Min(half, 15) : 18; bool lit = main || picked; if (lit || !fix || hot && !off) { Dot(0, 0, r, main ? Down_(-r, r, "#ff6b95", "#ec2f66", "#b8124a") : picked ? Down_(-r, r, "#1d2725", "#08100e", "#0b4238") : Ink(hot ? "#c9f0e6" : "#ffffff")); Ellipse(0, 0, r - (lit ? 3 : 0.7), Ink(lit ? "#ffffff" : "#1b5a4e"), 1.3); } return lit ? "#ffffff" : null; }
+            case QUANTUM: {   // 비스듬한 건반
+                double w = top ? 18 : fix ? Math.Min(half, 16) : 19, h = top ? 13 : fix ? 13 : 16, s = 4; bool lit = main || picked; hot = hot && !off; if (fix && !hot) return off ? null : id == "beatReset" ? "#ffe63c" : "#dff4ff";
+                IntPtr g = Shape(q => { q.L(-w + s, -h); q.L(w, -h); q.L(w - s, h); q.L(-w, h); }, true); Paint1(g, lit ? Down_(-h, h, "#b8f6ff", "#2fd6ff", "#1276d6") : hot ? Down_(-h, h, "#1c6fb8", "#0c3a6e") : Down_(-h, h, "#14305a", "#0a1a36")); Edge1(g, Ink(lit ? "#ffffff" : hot ? "#8feaff" : "#2c7fbd"), 1.3); Marshal.Release(g); return lit ? "#04122a" : "#ffffff";
+            }
             default: { double w = top ? 17 : fix ? Math.Min(half, 15) : 18, h = top ? 14 : fix ? 13 : 17; hot = hot && !off; if (!fix || hot) Key(-w, -h, w * 2, h * 2, main || picked || hot); return fix && !hot ? null : off ? "#7d8783" : "#07120e"; }
         }
     }
@@ -297,5 +310,19 @@ unsafe partial class Full {
             for (int k = 0; k < 2; k++) { double x = k == 0 ? c : a, y = k == 0 ? up : d, m = k == 0 ? -1 : 1, n = -m; Facet("#19d69a", x + m * 13, y + n * 1.2, x + m * 22, y + n * 1.2, x + m * 19, y + n * 4.2, x + m * 13, y + n * 4.2); }
             g = PlateOf(a + 5, up + 4, c - 5, d - 4, 9, 9, 9, 9, 1); Paint1(g, Down_(up, d, "#0a110e", "#040706", "#06130e")); Edge1(g, Ink("#0d3427"), 1.2); Marshal.Release(g);
         }
+    }
+
+    // ---------- Quantum: 빛나는 건반 길 위의 남색 판 ----------
+    void StageQuantum(double x0, double y0, double w, double h) {
+        double Y = y0 + h, mid = x0 + w / 2, vy = y0 - h * 0.35; Rect(x0, y0, w, h, Down_(y0, Y, "#040d1d", "#06172f", "#082040")); Func<double, double, double> at = (k, y) => mid + k * w * (y - vy) / (Y - vy);   // 위로 모이는 길
+        double[] lane = { -0.62, -0.44, -0.27, -0.2, -0.03, 0.03, 0.2, 0.27, 0.44, 0.62 };
+        for (int i = 0; i < 9; i += 2) { double a = lane[i], b = lane[i + 1]; if (i == 4) { Facet("#2a78b0", at(-0.004, y0), y0, at(0.004, y0), y0, at(0.004, Y), Y, at(-0.004, Y), Y); continue; } for (double t = 0, y = y0; y < Y; t++) { double d = 26 + (y - y0) * 0.11, z = Math.Min(Y, y + d - 5); Facet((t + i) % 4 == 3 ? "#0c2f58" : "#12467c", at(a, y), y, at(b, y), y, at(b, z), z, at(a, z), z); y += d; } }
+        Rect(x0, y0, w, h, Ink("#04102668")); Rect(x0, y0, w, 52 - y0, Ink("#050c1b")); Rect(x0, 52, w, 1.8, Across(x0, x0 + w, "#2fd6ff", "#1f8fff", "#1f8fff40")); if (NY > 0) { Rect(GM - 18, 57, x0 + w - GM + 18, NY - 5, Ink("#050c1b")); Rect(GM - 18, 52 + NY, x0 + w - GM + 18, 1.8, Across(GM, x0 + w, "#2fd6ff", "#1f8fff40")); }
+        var all = Frames(); double low = 0; foreach (var f in all) low = Math.Max(low, f[3]);
+        for (int i = 0; i < 7; i++) {
+            double a = all[i][0], b = all[i][1], c = all[i][2], d = low - all[i][3] < 12 ? low : all[i][3]; bool desk = i == 6; Shadow(Poly8(a, b, c, d, 0, 0, 14, 0), 5 * scale, "#1fa4ff38"); IntPtr g = desk ? PlateOf(a, b, c, d, 12, 12, 14, 14, 1) : PlateOf(a, b, c, d, 0, 0, 14, 0, 1); Paint1(g, Down_(b, d, "#0a1830", "#060e1e", "#050b18")); Edge1(g, Ink(desk ? "#2fb8f0" : "#1b4d80"), desk ? 1.8 : 1.2); Marshal.Release(g);
+            if (desk) { Line(a + 15, d, c - 15, d, Ink("#ffe63c"), 2.4); continue; } Rect(a, b - 1, c - a, 2, Across(a, c, "#7fe9ff", "#2fa9ff", "#1f8fff60")); Rect(a, d - 1, c - a - 14, 2, Across(a, c - 14, "#2fd6ff", "#1f8fff60"));
+        }
+        double top = all[0][1] + 34, end = all[0][3] - 26, gx = all[0][2] - 9; Rect(gx - 2, top - 3, 7, end - top + 6, Ink("#030814")); for (double y = top; y + 5 <= end; y += 8) Rect(gx, y, 3, 5, Ink("#27c9f5"));   // 오른쪽 가장자리의 눈금 막대
     }
 }
