@@ -25,7 +25,7 @@ Requirements: 64-bit Windows 10 or later, about 400 MB of free space.
 - **Beat:** tempo, first beat of the bar and key are detected automatically. Correct them by hand when they are wrong; corrections are kept per track.
 - **DSP:** 7-band equalizer with presets, crossfeed, stereo width, a five-slot rack for your own 64-bit VST and VST3 effects, and a limiter or clipper. All off by default, and the sound is untouched while they are off.
 - **Playlists:** as many as you like. Drag to reorder, or drag out of the window to copy the original files.
-- **Themes:** ten Basic themes, plus seven Special ones. The layout adapts to the shape of the window.
+- **Themes:** ten Basic themes, plus nine Special ones. The layout adapts to the shape of the window.
 
 Tempo and key are estimates and can be wrong.
 
