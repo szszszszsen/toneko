@@ -1,6 +1,6 @@
 // 소리를 장치로 내보내는 부분. WASAPI 공유/독점 모드와 ASIO. build.ps1이 output.dll로 만들고 engine.py가 쓴다.
 // 넉넉한 통(ring)에 미리 받아 두고, 우선순위가 높은 별도 스레드가 조금씩 꺼내 장치에 준다. 그래서 파이썬이 잠깐 바빠도 끊기지 않는다.
-// 음량이 100%이고 페이드 중이 아니면 표본 값을 건드리지 않는다.
+// 음량이 100%이고 페이드 중이 아니고 dsp.cs의 기능이 꺼져 있으면 표본 값을 건드리지 않는다.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -10,7 +10,7 @@ using Microsoft.Win32;
 
 namespace TonekoNative {
 
-public abstract class Output {
+public abstract partial class Output {
     public int Rate;                 // 장치가 도는 샘플레이트
     public string Format = "";       // 장치에 주는 형식 (설명용)
     public volatile string Error;    // 재생 중에 장치가 사라지는 등 문제가 생기면 채워진다
@@ -25,6 +25,7 @@ public abstract class Output {
     float[] tail = new float[0]; int tailAt, tailLen;  // 비울 때 뚝 끊기지 않게 짧게 줄여 가며 내보낼 조각
     bool paused = true; double fade = 1;
     double gain = 1, target = 1;
+    Dsp dsp; bool began;             // began: floor부터 소리가 나가기 시작했는지
     // 최근에 장치로 보낸 묶음들: 장치 기준 시작 프레임, 통 기준 시작 프레임, 실제 소리의 길이
     const int LOG = 128;
     readonly long[] logDev = new long[LOG], logRd = new long[LOG]; readonly int[] logN = new int[LOG]; int logAt;
@@ -32,7 +33,7 @@ public abstract class Output {
     double snap; long snapTick;      // snapTick 시각에 실제로 들리던 장치 기준 프레임
 
     protected void Setup(int rate) {
-        Rate = rate; cap = rate; ring = new float[cap * 2];
+        Rate = rate; cap = rate; ring = new float[cap * 2]; dsp = new Dsp(rate);
         snapTick = Stopwatch.GetTimestamp();
     }
     protected void Snap(double played, long tick) { lock (gate) { snap = played; snapTick = tick; } }
@@ -40,7 +41,7 @@ public abstract class Output {
     // 넣은 프레임 수를 돌려준다. 자리가 없으면 wait ms까지 기다린다
     public unsafe int Write(long data, int frames, int wait) {
         lock (gate) {
-            if (cap - (wr - rd) < 1 && wait > 0) Monitor.Wait(gate, wait);
+            Join(); if (cap - (wr - rd) < 1 && wait > 0) Monitor.Wait(gate, wait);
             int n = (int)Math.Min(frames, cap - (wr - rd)), at = (int)(wr % cap), a = Math.Min(n, cap - at);
             if (n <= 0) return 0;
             Marshal.Copy(new IntPtr(data), ring, at * 2, a * 2);
@@ -52,6 +53,7 @@ public abstract class Output {
     public long Written { get { lock (gate) return wr; } }
     public long Taken { get { lock (gate) return rd; } }
     public void Volume(double v, bool now) { lock (gate) { target = v; if (now) gain = v; } }
+    public void Shape(string s) { int mode, cross; double pre, width; double[] gains; Dsp.Parse(s, out mode, out pre, out gains, out cross, out width); gains = Eq.Solve(gains, Rate); lock (gate) { dsp.Set(mode, pre, gains, cross, width); if (!began) dsp.Snap(); Look(mode, pre, gains, cross, width); } }
     public void Play(bool fadeIn) { lock (gate) { if (fadeIn) fade = Math.Min(fade, 0); else fade = 1; paused = false; } }
     public void Resume() { lock (gate) paused = false; }
     public void Pause() { lock (gate) paused = true; }
@@ -63,12 +65,12 @@ public abstract class Output {
                 int n = (int)Math.Min(Rate / 100, wr - rd);
                 if (tail.Length < n * 2) tail = new float[n * 2];
                 for (int i = 0; i < n; i++) {
-                    double g = gain * fade * (1 - (i + 1.0) / n); long k = (rd + i) % cap * 2;
-                    tail[2 * i] = (float)(ring[k] * g); tail[2 * i + 1] = (float)(ring[k + 1] * g);
+                    double g = gain * fade * (1 - (i + 1.0) / n); float l, r; Sound(rd + i, out l, out r);
+                    tail[2 * i] = (float)(l * g); tail[2 * i + 1] = (float)(r * g);
                 }
                 tailLen = n;
             }
-            rd = floor = wr;
+            rd = floor = wr; began = false; dsp.Snap(); turn++; if (line != null) { line.c.Snap(); line.from = line.to = wr; blend = 0; } nudge.Set();
             Monitor.PulseAll(gate);
             return wr;
         }
@@ -81,16 +83,17 @@ public abstract class Output {
             for (; i < n && tailAt < tailLen; i++, tailAt++) { work[2 * i] = tail[2 * tailAt]; work[2 * i + 1] = tail[2 * tailAt + 1]; }
             int skip = i; long from = rd;
             for (; i < n && rd < wr; i++, rd++) {
+                float l, r; if (!began && line != null && !Sound(rd, out l, out r)) { if (paused) fade = 0; break; }   // 랙의 첫 소리를 기다린다
                 if (paused) { if (fade > 0) fade -= step; if (fade <= 0) { fade = 0; break; } }
                 else if (fade < 1) fade = Math.Min(1, fade + step);
                 if (gain != target) gain = Math.Abs(target - gain) <= turn ? target : gain + (target > gain ? turn : -turn);
-                int k = (int)(rd % cap) * 2; double g = gain * fade;
-                work[2 * i] = g == 1 ? ring[k] : (float)(ring[k] * g); work[2 * i + 1] = g == 1 ? ring[k + 1] : (float)(ring[k + 1] * g);
+                double g = gain * fade; Sound(rd, out l, out r); began = true;
+                work[2 * i] = g == 1 ? l : (float)(l * g); work[2 * i + 1] = g == 1 ? r : (float)(r * g);
             }
             if (paused && rd == wr) fade = 0;
             Array.Clear(work, 2 * i, 2 * (n - i));
             logAt = (logAt + 1) % LOG; logDev[logAt] = sent + skip; logRd[logAt] = from; logN[logAt] = (int)(rd - from);
-            sent += n;
+            sent += n; if (line != null) nudge.Set();
             Monitor.PulseAll(gate);
         }
     }

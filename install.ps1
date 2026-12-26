@@ -37,7 +37,7 @@ $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$Name"
 New-Item $key -Force | Out-Null
 $size = [int]((Get-ChildItem "$Target\engine", "$Target\files", "$Target\Toneko.exe" -Recurse -File | Measure-Object Length -Sum).Sum / 1KB)
 $run = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Target\uninstall.ps1`" -Name `"$Name`""
-$values = @{ DisplayName = $Name; DisplayVersion = "1.4.0"; Publisher = "Toneko"; DisplayIcon = "$Target\Toneko.exe"; InstallLocation = $Target; UninstallString = $run; QuietUninstallString = "$run -Quiet" }
+$values = @{ DisplayName = $Name; DisplayVersion = "1.6.0"; Publisher = "Toneko"; DisplayIcon = "$Target\Toneko.exe"; InstallLocation = $Target; UninstallString = $run; QuietUninstallString = "$run -Quiet" }
 foreach ($k in $values.Keys) { Set-ItemProperty $key $k $values[$k] }
 foreach ($k in "NoModify", "NoRepair") { Set-ItemProperty $key $k 1 -Type DWord }
 Set-ItemProperty $key EstimatedSize $size -Type DWord

@@ -1,0 +1,181 @@
+// 소리 다듬기: 7밴드 이퀄라이저, 좌우 섞기(crossfeed)와 좌우 폭, 피크 처리(리미터 또는 클리퍼). 이 순서로 지난다. 출력부(output.cs)가 장치로 보내기 직전에 쓰고, 화면은 Eq로 곡선을 그린다.
+// 모두 꺼져 있으면 Dsp.On이 false라 소리가 이곳을 거치지 않는다. 켜져 있어도 앞을 미리 읽어 처리하므로 소리가 늦어지지 않는다.
+using System;
+using System.Globalization;
+
+namespace TonekoNative {
+
+public static class Eq {
+    public const int N = 7;
+    public static readonly double[] HZ = { 60, 150, 400, 1000, 2400, 6000, 15000 };
+    static readonly double[] MID = { 95, 150, 400, 1000, 2400, 6000, 9500 };  // 필터의 가운데. 양 끝은 선반 모양이라 옆 밴드와의 사이에 둔다
+    // 밴드 하나(gain dB)의 계수: g, k, m0, m1, m2 (상태 변수 필터)
+    public static void Shape(int i, double gain, double rate, out double g, out double k, out double m0, out double m1, out double m2) {
+        double a = Math.Pow(10, gain / 40); g = Math.Tan(Math.PI * MID[i] / rate); m0 = 1;
+        if (i == 0) { g /= Math.Sqrt(a); k = 1.3; m1 = k * (a - 1); m2 = a * a - 1; }
+        else if (i == N - 1) { g *= Math.Sqrt(a); k = 1.3; m0 = a * a; m1 = k * (1 - a) * a; m2 = 1 - a * a; }
+        else { k = 1 / (1.05 * a); m1 = k * (a * a - 1); m2 = 0; }
+    }
+    public static bool Fits(int i, double rate) { return MID[i] < rate * 0.45; }
+    static double One(int i, double gain, double hz, double rate) {
+        if (gain == 0 || !Fits(i, rate)) return 0;
+        double g, k, m0, m1, m2; Shape(i, gain, rate, out g, out k, out m0, out m1, out m2);
+        double w = Math.Tan(Math.PI * Math.Min(hz, rate * 0.499) / rate) / g, re = 1 - w * w, im = k * w, d = re * re + im * im;  // H = m0 + (m1 s + m2) / (s² + k s + 1), s = jw
+        double x = m0 + (m2 * re + m1 * w * im) / d, y = (m1 * w * re - m2 * im) / d;
+        return 10 * Math.Log10(Math.Max(1e-12, x * x + y * y));
+    }
+    // 필터 값이 gains일 때 이 주파수에서 실제로 커지는 양(dB)
+    public static double At(double[] gains, double hz, double rate) { double s = 0; for (int i = 0; i < N; i++) s += One(i, gains[i], hz, rate); return s; }
+    // 이웃 밴드끼리 겹치므로, 각 밴드의 가운데 주파수에서 바라는 만큼 커지는 필터 값을 찾는다
+    public static double[] Solve(double[] want, double rate) {
+        var g = new double[N]; bool any = false; foreach (var v in want) any |= v != 0; if (!any) return g;
+        var m = new double[N, N * 2];
+        for (int r = 0; r < N; r++) { for (int c = 0; c < N; c++) m[r, c] = One(c, 6, Math.Min(HZ[r], rate * 0.45), rate) / 6; if (!Fits(r, rate)) m[r, r] = 1; m[r, N + r] = 1; }
+        for (int c = 0; c < N; c++) {  // 역행렬
+            int p = c; for (int r = c + 1; r < N; r++) if (Math.Abs(m[r, c]) > Math.Abs(m[p, c])) p = r;
+            for (int j = 0; j < 2 * N; j++) { double t = m[c, j]; m[c, j] = m[p, j]; m[p, j] = t; }
+            double d = m[c, c]; for (int j = 0; j < 2 * N; j++) m[c, j] /= d;
+            for (int r = 0; r < N; r++) if (r != c) { double f = m[r, c]; for (int j = 0; j < 2 * N; j++) m[r, j] -= f * m[c, j]; }
+        }
+        for (int round = 0; round < 12; round++) {
+            var miss = new double[N]; double worst = 0; for (int r = 0; r < N; r++) { miss[r] = Fits(r, rate) ? want[r] - At(g, HZ[r], rate) : 0; worst = Math.Max(worst, Math.Abs(miss[r])); }
+            if (worst < 0.01) break;
+            for (int r = 0; r < N; r++) { double s = 0; for (int c = 0; c < N; c++) s += m[r, N + c] * miss[c]; g[r] = Math.Max(-24, Math.Min(24, g[r] + s)); }
+        }
+        return g;
+    }
+}
+
+unsafe class Dsp {
+    const int OFF = 0, LIMITER = 1, CLIPPER = 2, BLOCK = 4;  // BLOCK: 값이 바뀌는 동안 이 프레임 수마다 필터를 고친다
+    const int HALF = 16;             // 클리퍼의 필터가 앞뒤로 보는 표본 수
+    const double KNEE = 100.0 / 128; // 여기까지는 그대로 두고, 넘는 만큼 0dB를 향해 점점 눌러 둥글린다
+    readonly int rate, ahead, mask;
+    public bool On; public int Ahead { get { return ahead; } }
+    long at = -1, fed, thin = -1;    // 다음에 내놓을 프레임, 다음에 읽을 프레임, 소리가 모자라 무음을 넣기 시작한 자리
+    readonly float[] past;           // 이퀄라이저까지 지난 소리
+    // 이퀄라이저
+    readonly double[] want = new double[Eq.N + 1], cur = new double[Eq.N + 1], step = new double[Eq.N + 1];  // 마지막은 preamp
+    readonly double[] c1 = new double[Eq.N], c2 = new double[Eq.N], c3 = new double[Eq.N], m0 = new double[Eq.N], m1 = new double[Eq.N], m2 = new double[Eq.N];
+    readonly double[] s1 = new double[Eq.N * 2], s2 = new double[Eq.N * 2]; readonly int[] live = new int[Eq.N];
+    int lives, left, count, idle; double pre = 1; bool eq;
+    // 좌우. 가운데 소리(좌우의 평균)는 두고 차이만 다룬다. feed: 차이의 저음을 줄이는 양(반대쪽 귀로 살짝 늦게 섞이는 것과 같다), wide: 차이의 배율
+    static readonly double[] FEED = { 0, 0.45, 0.7 }; double feed, wide = 1, feedTo, wideTo = 1, feedStep, wideStep, low; int turning; readonly double pole; bool side;
+    // 피크 처리. 바꿀 때는 세 가지를 섞어 넘어간다
+    int mode; readonly double[] mix = { 1, 0, 0 }; int warm; readonly double turn;
+    // 리미터: 앞으로 올 가장 큰 값을 미리 보고, 그에 맞춰 부드럽게 줄인다
+    readonly int box; readonly double release; readonly double[] cut, box1, box2, peak; readonly long[] when; double sum1, sum2, held; int some1, some2, head, tail; long tick;
+    // 클리퍼: 표본 사이까지 촘촘히 보고 깎는다. 깎인 만큼만 걸러서 빼므로 깎이지 않는 소리는 그대로다
+    readonly int over; readonly double[] up, down; readonly float[] shaved; long last = long.MinValue / 2;
+    readonly double[] line; int lineAt, loud; readonly double quiet;  // 최근 표본 2*HALF개를 두 번 이어 적어 끊김 없이 읽는다. quiet: 이보다 작으면 사이 값도 문턱을 넘지 못한다
+
+    public Dsp(int rate) {
+        this.rate = rate; ahead = Math.Max(2 * HALF, 2 * (rate / 400)); box = ahead / 2 + 1; turn = 50.0 / rate; release = Math.Exp(-1 / (0.15 * rate)); pole = 1 - Math.Exp(-2 * Math.PI * 700 / rate);
+        int size = 256; while (size < ahead + 4 * HALF) size *= 2; mask = size - 1; past = new float[size * 2];
+        box1 = new double[box]; box2 = new double[box]; int hold = 2 * box; cut = new double[1]; peak = new double[hold]; when = new long[hold];
+        over = rate < 80000 ? 4 : rate < 160000 ? 2 : 1; shaved = new float[size * over * 2];
+        up = new double[over * 2 * HALF]; down = new double[2 * HALF * over + 1];
+        for (int j = 0; j < over; j++) { double s = 0; for (int k = 0; k < 2 * HALF; k++) s += up[j * 2 * HALF + k] = Sinc(k - HALF + 1 - (double)j / over); for (int k = 0; k < 2 * HALF; k++) up[j * 2 * HALF + k] /= s; }
+        double all = 0; for (int k = 0; k < down.Length; k++) all += down[k] = Sinc((double)(k - HALF * over) / over); for (int k = 0; k < down.Length; k++) down[k] /= all;
+        line = new double[8 * HALF]; double most = 1; for (int j = 0; j < over; j++) { double s = 0; for (int k = 0; k < 2 * HALF; k++) s += Math.Abs(up[j * 2 * HALF + k]); most = Math.Max(most, s); } quiet = KNEE / most * 0.999;
+    }
+    static double Bessel(double x) { double s = 1, t = 1; for (int k = 1; k < 40; k++) { t *= x / (2 * k) * x / (2 * k); s += t; } return s; }
+    static double Sinc(double x) { double r = x / HALF; if (Math.Abs(r) >= 1) return 0; return (x == 0 ? 1 : Math.Sin(Math.PI * x) / (Math.PI * x)) * Bessel(8 * Math.Sqrt(1 - r * r)) / Bessel(8); }
+
+    // filters: 밴드 값을 Eq.Solve로 푼 것. cross: 0 끔, 1 약하게, 2 강하게. width: 좌우 폭(1이 원래)
+    public void Set(int mode, double pre, double[] g, int cross, double width) {
+        feedTo = FEED[cross]; wideTo = width; turning = rate / 20; feedStep = (feedTo - feed) / turning; wideStep = (wideTo - wide) / turning; if (feedStep == 0 && wideStep == 0) turning = 0;
+        for (int i = 0; i < Eq.N; i++) want[i] = Eq.Fits(i, rate) ? g[i] : 0; want[Eq.N] = pre;
+        left = rate / 20 / BLOCK; bool same = true; for (int i = 0; i <= Eq.N; i++) { step[i] = (want[i] - cur[i]) / left; same &= step[i] == 0; } if (same) left = 0;
+        if (mode != this.mode) { if (mode != OFF && mix[mode] == 0) { warm = ahead + 1 + 4 * HALF; if (mode == LIMITER) Calm(); } this.mode = mode; }
+        Look();
+    }
+    void Look() { eq = left > 0; for (int i = 0; i <= Eq.N; i++) eq |= cur[i] != 0; side = turning > 0 || feed != 0 || wide != 1; On |= eq || side || mode != OFF || mix[OFF] < 1; }   // 끄는 것은 Next에서, 미리 읽어 둔 소리까지 다 나간 뒤에
+    // 소리가 나기 전에는 서서히 바꿀 것 없이 바로 그 값으로
+    public void Snap() {
+        at = -1; for (int i = 0; i <= Eq.N; i++) cur[i] = want[i]; left = 0; warm = 0; feed = feedTo; wide = wideTo; turning = 0; for (int i = 0; i < 3; i++) mix[i] = i == mode ? 1 : 0; Tune(); On = false; Look();
+    }
+    void Calm() { Array.Clear(box1, 0, box); Array.Clear(box2, 0, box); sum1 = sum2 = held = 0; some1 = some2 = head = tail = 0; }
+    void Start(long rd, float[] ring, int cap, long wr) {
+        Array.Clear(past, 0, past.Length); Array.Clear(shaved, 0, shaved.Length); Array.Clear(s1, 0, s1.Length); Array.Clear(s2, 0, s2.Length); Array.Clear(line, 0, line.Length); loud = 0; low = 0; last = long.MinValue / 2; Calm(); Tune();
+        at = fed = rd; thin = -1; count = 0; for (int i = 0; i < ahead; i++) Feed(ring, cap, wr);
+    }
+    void Tune() {
+        lives = 0; pre = Math.Pow(10, cur[Eq.N] / 20);
+        for (int i = 0; i < Eq.N; i++) {
+            if (cur[i] == 0 && want[i] == 0) { s1[2 * i] = s1[2 * i + 1] = s2[2 * i] = s2[2 * i + 1] = 0; continue; }
+            double g, k; Eq.Shape(i, cur[i], rate, out g, out k, out m0[i], out m1[i], out m2[i]); c1[i] = 1 / (1 + g * (g + k)); c2[i] = g * c1[i]; c3[i] = g * c2[i]; live[lives++] = i;
+        }
+    }
+    void Feed(float[] ring, int cap, long wr) {  // 한 프레임을 더 읽어 이퀄라이저, 리미터의 앞보기, 클리퍼의 깎기까지
+        double l = 0, r = 0;
+        if (fed < wr) { int k = (int)(fed % cap) * 2; l = ring[k]; r = ring[k + 1]; } else if (thin < 0) thin = wr;
+        if (!(Math.Abs(l) < 1e4)) l = 0; if (!(Math.Abs(r) < 1e4)) r = 0;  // 깨진 음원의 NaN이나 무한대가 필터에 남지 않게
+        if (eq) {
+            if (++count >= (left > 0 ? BLOCK : 32)) {
+                count = 0;
+                if (left > 0) { left--; for (int i = 0; i <= Eq.N; i++) cur[i] = left == 0 ? want[i] : cur[i] + step[i]; Tune(); if (left == 0) Look(); }
+                for (int i = 0; i < s1.Length; i++) { if (Math.Abs(s1[i]) < 1e-15) s1[i] = 0; if (Math.Abs(s2[i]) < 1e-15) s2[i] = 0; }  // 너무 작은 값은 계산이 느려진다
+            }
+            l *= pre; r *= pre;
+            for (int n = 0; n < lives; n++) {
+                int i = live[n], a = 2 * i, b = a + 1; double v3 = l - s2[a], v1 = c1[i] * s1[a] + c2[i] * v3, v2 = s2[a] + c2[i] * s1[a] + c3[i] * v3; s1[a] = 2 * v1 - s1[a]; s2[a] = 2 * v2 - s2[a]; l = m0[i] * l + m1[i] * v1 + m2[i] * v2;
+                v3 = r - s2[b]; v1 = c1[i] * s1[b] + c2[i] * v3; v2 = s2[b] + c2[i] * s1[b] + c3[i] * v3; s1[b] = 2 * v1 - s1[b]; s2[b] = 2 * v2 - s2[b]; r = m0[i] * r + m1[i] * v1 + m2[i] * v2;
+            }
+        }
+        if (side) {
+            if (turning > 0) { turning--; feed = turning == 0 ? feedTo : feed + feedStep; wide = turning == 0 ? wideTo : wide + wideStep; if (turning == 0) Look(); }
+            double mid = (l + r) / 2, dif = (l - r) / 2; low += pole * (dif - low); if (Math.Abs(low) < 1e-15) low = 0; dif = wide * (dif - feed * low); l = mid + dif; r = mid - dif;
+        }
+        int w = (int)(fed & mask) * 2; past[w] = (float)l; past[w + 1] = (float)r;
+        if (mode == LIMITER || mix[LIMITER] > 0) Watch(Math.Max(Math.Abs(past[w]), Math.Abs(past[w + 1])));
+        if (mode == CLIPPER || mix[CLIPPER] > 0) {
+            int q = 2 * lineAt, e = q + 4 * HALF; fixed (double* p = line) { p[q] = p[e] = past[w]; p[q + 1] = p[e + 1] = past[w + 1]; } if (++lineAt == 2 * HALF) lineAt = 0;
+            if (Math.Abs(past[w]) > quiet || Math.Abs(past[w + 1]) > quiet) loud = 2 * HALF; else if (loud > 0) loud--; Shave(fed - HALF);
+        }
+        fed++;
+    }
+    void Watch(double p) {
+        double need = p > 1 ? 1 - 1 / p : 0; int hold = peak.Length; tick++;
+        while (tail != head && peak[(tail + hold - 1) % hold] <= need) tail = (tail + hold - 1) % hold;  // 최근 구간의 가장 큰 값
+        peak[tail] = need; when[tail] = tick; tail = (tail + 1) % hold; if (when[head] <= tick - (hold - 1)) head = (head + 1) % hold;
+        double most = peak[head]; held *= release; if (held < 1e-6) held = 0; if (most > held) held = most;
+        int k = (int)(tick % box); double old = box1[k]; box1[k] = held; if (old != 0) some1--; if (held != 0) some1++; sum1 = some1 == 0 ? 0 : sum1 + held - old;
+        double mean = sum1 / box; old = box2[k]; box2[k] = mean; if (old != 0) some2--; if (mean != 0) some2++; sum2 = some2 == 0 ? 0 : sum2 + mean - old;
+    }
+    static double Round(double x) { double a = Math.Abs(x); if (a <= KNEE) return 0; double y = 1 - (1 - KNEE) * Math.Exp(-(a - KNEE) / (1 - KNEE)); return x > 0 ? y - a : a - y; }  // 깎이는 양
+    void Shave(long c) {  // c와 c+1 사이의 값들. 표본 수가 2의 거듭제곱이라 자리는 & 로 찾는다
+        int size = shaved.Length / 2 - 1, w = (int)((c * over) & size) * 2;
+        fixed (double* p0 = &line[2 * lineAt], u0 = up) fixed (float* o = &shaved[w])
+            for (int j = 0; j < over; j++) {
+                double l = 0, r = 0;
+                if (loud > 0) {
+                    if (j == 0) { l = p0[2 * HALF - 2]; r = p0[2 * HALF - 1]; } else { double* p = p0, u = u0 + j * 2 * HALF; for (int k = 0; k < 2 * HALF; k += 2, p += 4) { l += p[0] * u[k] + p[2] * u[k + 1]; r += p[1] * u[k] + p[3] * u[k + 1]; } }
+                    l = Round(l); r = Round(r); if (l != 0 || r != 0) last = c * over + j;
+                }
+                o[2 * j] = (float)l; o[2 * j + 1] = (float)r;
+            }
+    }
+    // ring의 rd번째 프레임을 처리한 값
+    public void Next(float[] ring, int cap, long rd, long wr, out float left_, out float right_) {
+        if (at != rd || thin >= 0 && wr > thin) Start(rd, ring, cap, wr);  // 처음이거나, 소리가 모자랐다가 다시 들어왔다
+        Feed(ring, cap, wr); at++;
+        if (warm > 0) warm--;
+        else if (mix[mode] < 1) { double was = mix[mode], now = Math.Min(1, was + turn); for (int i = 0; i < 3; i++) mix[i] = i == mode ? now : now == 1 ? 0 : mix[i] * (1 - now) / (1 - was); }
+        int q = (int)(rd & mask) * 2; double l = past[q], r = past[q + 1], outL = l * mix[OFF], outR = r * mix[OFF];
+        if (mix[LIMITER] > 0) { double g = (1 - sum2 / box) * mix[LIMITER]; outL += l * g; outR += r * g; }
+        if (mix[CLIPPER] > 0) {
+            double a = l, b = r;
+            if (last >= (rd - HALF) * over) { long n = (rd - HALF) * over; int size = shaved.Length / 2 - 1, w = (int)(n & size); fixed (float* o = shaved) fixed (double* d = down) for (int k = 0; k < down.Length; k++) { a += o[2 * w] * d[k]; b += o[2 * w + 1] * d[k]; w = (w + 1) & size; } a = Math.Max(-1, Math.Min(1, a)); b = Math.Max(-1, Math.Min(1, b)); }
+            outL += a * mix[CLIPPER]; outR += b * mix[CLIPPER];
+        }
+        if (mode == LIMITER && mix[LIMITER] == 1) { outL = Math.Max(-1, Math.Min(1, outL)); outR = Math.Max(-1, Math.Min(1, outR)); }  // 계산의 끝자리 오차
+        left_ = (float)outL; right_ = (float)outR;
+        if (mode != OFF || mix[OFF] < 1 || eq || side) idle = 0; else if (++idle > ahead + 1) { On = false; idle = 0; }
+    }
+    // "방식,preamp,밴드 일곱 개,crossfeed,폭". 밴드 값이 모두 0이면 이퀄라이저는 꺼진 것과 같다
+    public static void Parse(string s, out int mode, out double pre, out double[] gains, out int cross, out double width) {
+        var p = s.Split(','); mode = int.Parse(p[0]); pre = double.Parse(p[1], CultureInfo.InvariantCulture); gains = new double[Eq.N]; for (int i = 0; i < Eq.N; i++) gains[i] = double.Parse(p[2 + i], CultureInfo.InvariantCulture); cross = int.Parse(p[9]); width = double.Parse(p[10], CultureInfo.InvariantCulture);
+    }
+}
+}

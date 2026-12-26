@@ -23,6 +23,7 @@
 - **METER:** 파형, 스코프, 스펙트럼, 스테레오 벡터, VU, LUFS, true peak, RMS MAX
 - **SPECTROGRAM:** 마디 번호가 붙은 스펙트로그램과 지금 가장 큰 저음의 음이름
 - **BEAT:** 템포, 마디 첫 박, 키를 자동으로 찾습니다. 틀리면 손으로 고칠 수 있고 곡마다 저장됩니다.
+- **DSP:** 7밴드 이퀄라이저와 프리셋, crossfeed, 좌우 폭, 설치해 둔 64비트 VST·VST3 이펙트를 거는 다섯 칸짜리 랙, 리미터 또는 클리퍼. 처음에는 모두 꺼져 있고, 꺼져 있으면 소리를 바꾸지 않습니다.
 - **재생목록:** 여러 개를 만들고, 끌어서 순서를 바꾸고, 창 밖으로 끌어 원본 파일을 복사합니다.
 - **테마:** Basic 10가지와 스페셜한 Special 테마 6가지. 창 비율에 따라 배치가 바뀝니다.
 
@@ -76,11 +77,14 @@
 | `server.py` | 창과 통신하는 내부 서버 (이 PC 안에서만 열림) |
 | `engine.py` | 재생 엔진 |
 | `output.cs`, `controls.cs` | WASAPI·ASIO 출력, 미디어 키 |
+| `dsp.cs` | 이퀄라이저, crossfeed, 좌우 폭, 리미터와 클리퍼 |
+| `rack.py`, `rack.cs`, `vst.cs` | 이펙트 랙: 플러그인 찾기, 소리 전달, 플러그인을 돌리는 별도 프로그램 |
 | `analyze.py`, `beats.py`, `worker.py` | 음량·키 분석, 템포와 첫 박 찾기, 분석 프로세스 |
+| `kicks.py`, `kicks_net.py` | 박자 효과가 쓰는 킥 찾기 |
 | `web/` | 글꼴 |
 
 ## 라이선스
 
-Toneko는 [GPL-3.0](LICENSE)입니다. 함께 쓰는 오픈소스와 각각의 라이선스는 [THIRD-PARTY.txt](THIRD-PARTY.txt)에 있습니다. ASIO는 Steinberg Media Technologies GmbH의 상표입니다.
+Toneko는 [GPL-3.0](LICENSE)입니다. 함께 쓰는 오픈소스와 각각의 라이선스는 [THIRD-PARTY.txt](THIRD-PARTY.txt)에 있습니다. ASIO와 VST는 Steinberg Media Technologies GmbH의 상표입니다.
 
 만든 사람: [senjou](https://x.com/senjou_sz)

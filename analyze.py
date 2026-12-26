@@ -7,6 +7,7 @@ import json
 import re
 import struct
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
@@ -25,6 +26,28 @@ HOP = 1024
 COVER = 640  # 커버 그림의 한 변
 
 
+class Stopped(Exception):
+    """더 필요 없어져 도중에 그만두었다"""
+
+
+here = threading.local()  # here.asked: 그만두라는 신호 (worker.py). 없으면 끝까지 한다
+
+
+def listen(asked):
+    here.asked = asked
+
+
+def check():
+    asked = getattr(here, "asked", None)
+    if asked and asked.is_set():
+        raise Stopped
+
+
+def team(n):
+    """일을 나눠 맡을 스레드들. 그만두라는 신호를 함께 듣는다"""
+    return ThreadPoolExecutor(n, initializer=listen, initargs=(getattr(here, "asked", None),))
+
+
 def decode(path):
     with av.open(str(path)) as c:
         if not c.streams.audio:
@@ -32,6 +55,7 @@ def decode(path):
         rs = av.AudioResampler(format="fltp", layout="stereo", rate=SR)
         out = []
         for frame in frames(c, c.streams.audio[0]):
+            check()
             out += [f.to_ndarray() for f in rs.resample(frame)]
         out += [f.to_ndarray() for f in rs.resample(None)]
     y = np.concatenate(out, axis=1).astype(np.float32)
@@ -58,20 +82,21 @@ def levels(path):
     at = at[at < size]
     out = np.empty((len(at), 2), dtype="<f4")
     for i in range(0, len(at), 500):  # 10초씩. 앞 11표본은 필터가 이어지는 부분
-        here = at[i:i + 500]
+        check()
+        now = at[i:i + 500]
         z = at[i + 500] if i + 500 < len(at) else size
-        lead = min(here[0], 11)
-        x = y[:, here[0] - lead:z].astype(np.float64)
+        lead = min(now[0], 11)
+        x = y[:, now[0] - lead:z].astype(np.float64)
         top = np.abs(x).max(axis=0)
         if sr < 176400:
             for p in range(4):
                 taps = h[p::4] / h[p::4].sum()
                 for ch in x:
                     np.maximum(top, np.abs(np.convolve(ch, taps)[:len(ch)]), out=top)
-        here = here - here[0]
-        out[i:i + 500, 0] = np.maximum.reduceat(top[lead:], here)
+        now = now - now[0]
+        out[i:i + 500, 0] = np.maximum.reduceat(top[lead:], now)
         x = x[:, lead:]
-        out[i:i + 500, 1] = np.add.reduceat((x * x).mean(axis=0), here) / np.diff(here, append=x.shape[1])
+        out[i:i + 500, 1] = np.add.reduceat((x * x).mean(axis=0), now) / np.diff(now, append=x.shape[1])
     if size < len(at) * sr / 50:
         out[-1, 1] = np.nan
     return out
@@ -189,6 +214,7 @@ def stft_blocks(x, n_fft, hop):
     win = (0.5 - 0.5 * np.cos(2 * np.pi * np.arange(n_fft) / n_fft)).astype(np.float32)
     step = max(16, (1 << 20) // n_fft)
     for i in range(0, len(frames), step):
+        check()
         yield i, np.abs(np.fft.rfft(frames[i:i + step] * win, axis=1))
 
 
@@ -225,7 +251,7 @@ def write_spectrogram(out, x):
                 res[f:f + len(mag), i] = 255 * np.clip((db + 85) / 75, 0, 1)
 
     # 저음은 긴 창(음높이가 또렷), 고음은 짧은 창(타격이 또렷). 먼저 보여 줄 것이라 셋을 동시에 계산한다
-    with ThreadPoolExecutor(3) as ex:
+    with team(3) as ex:
         list(ex.map(fill, (8192, 4096, 2048), (0, 300, 1500), (300, 1500, 1e9)))
     tmp = out / "spec.tmp"
     tmp.write_bytes(res.tobytes())
@@ -261,6 +287,7 @@ def k_power(y, hop):
     n = y.shape[1] // hop
     out = np.zeros(-(-n // 27) * 27)
     for i in range(0, n, 27):
+        check()
         part = np.zeros((2, size))
         a = i * hop - tail
         x = y[:, max(a, 0):a + size]
@@ -377,19 +404,6 @@ def detect_keys(chroma):
 
 
 # ---------- 킥 ----------
-def band_flux(mag, freqs, lo, hi):
-    band = np.log1p(30 * mag[(freqs >= lo) & (freqs < hi)])
-    return np.concatenate([[0], np.maximum(np.diff(band, axis=1), 0).mean(axis=0)])
-
-
-def slot_hits(flux, times, slots, th):
-    idx = np.searchsorted(times, slots - (slots[1] - slots[0]) * 0.4)
-    v = np.array([flux[a:max(b, a + 1)].max(initial=0) for a, b in zip(idx[:-1], idx[1:])])
-    v = v / (np.percentile(v, 98) + 1e-9)
-    prev, nxt = np.concatenate([[0], v[:-1]]), np.concatenate([v[1:], [0]])
-    return (v > th) & (v >= 0.8 * prev) & (v >= 0.8 * nxt)
-
-
 def analyze(src, out, title, progress=lambda pct, msg: None, playable=lambda **info: None, fix=(0, 0), keep=False):
     """fix: 사용자의 박자 보정 (beats.refit). keep: 같은 버전의 결과가 있으니 스펙트로그램은 다시 만들지 않는다"""
     out = Path(out)
@@ -398,7 +412,7 @@ def analyze(src, out, title, progress=lambda pct, msg: None, playable=lambda **i
     y = decode(src)
     dur = y.shape[1] / SR
     mono = y.mean(axis=0)
-    with ThreadPoolExecutor(1) as ex:
+    with team(1) as ex:
         loud = ex.submit(loudness, y)
         if not (keep and (out / "spec.bin").exists()):
             write_spectrogram(out, mono)
@@ -441,9 +455,6 @@ def analyze(src, out, title, progress=lambda pct, msg: None, playable=lambda **i
             for row, (a, b) in zip(side, spans):
                 row[i:i + len(m)] = np.sqrt(m[:, a:b].sum(axis=1))
     st = np.arange(bands.shape[2]) * HOP / SR
-    short = stft_mag(mono, 1024, 256, 0, 5)
-    short_t = np.arange(short.shape[1]) * 256 / SR
-    kick_flux = band_flux(short, np.arange(5) * SR / 1024, 30, 130)
 
     need = len(beats)
     n_beats = need - 1
@@ -456,9 +467,6 @@ def analyze(src, out, title, progress=lambda pct, msg: None, playable=lambda **i
         low[p % 12] += logc[p]
     bass = sync(low, cqt_t, beats)
     key_runs = detect_keys(chroma + 0.5 * bass)
-
-    progress(76, "Finding kicks")
-    kick = slot_hits(kick_flux, short_t, slots, 0.5)
 
     progress(86, "Preparing panels")
     cells = np.stack([sync(b, st, slots) for b in bands])
@@ -476,7 +484,7 @@ def analyze(src, out, title, progress=lambda pct, msg: None, playable=lambda **i
         auto=dict(beats=base.tolist(), bpm=round(bpm, 3)),
         beats=np.round(beats, 4).tolist(), lufs=dict(m=lufs_m, s=lufs_s, i=lufs_i, peak=peak), wave=b64(wavebars),
         keys=key_runs,
-        drums=[[int(i), 1] for i in np.flatnonzero(kick)],
+        drums=[],  # 1.5.0까지는 여기에 킥이 있었다. 지금은 kicks.py가 따로 찾는다
         dots=b64(dots.transpose(2, 0, 1)), lr=b64(100 * lr), lows=b64(100 * lows), highs=b64(100 * highs),
     )
     tmp = out / "data.tmp"

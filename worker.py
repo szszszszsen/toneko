@@ -17,9 +17,13 @@ IDLE = 60  # 이만큼(초) 일이 없으면 끈다
 lock = threading.Lock()
 listing = threading.Lock()  # 장치 목록은 한 번에 하나씩
 child = None   # 떠 있는 프로세스
-waiting = {}   # 번호 -> (프로세스, 답을 받을 큐)
+waiting = {}   # 번호 -> (프로세스, 답을 받을 큐, 일의 종류, 곡)
 count = 0
 timer = None
+
+
+class Stopped(Exception):
+    """stop()으로 그만두게 한 일"""
 
 
 def spawn():
@@ -45,7 +49,7 @@ def listen(p):
     with lock:  # 끝났다. 일하던 중이었다면 기다리는 쪽에 알린다
         if child is p:
             child = None
-        for owner, box in waiting.values():
+        for owner, box, *_ in waiting.values():
             if owner is p:
                 box.put(dict(error="Analysis stopped unexpectedly."))
     p.wait()
@@ -73,7 +77,19 @@ def devices():
             p.wait()
 
 
-def ask(do, on=None, **args):
+def stop(unwanted):
+    """unwanted(일의 종류, 곡)이 참인 일을 그만두게 한다. 맡긴 쪽의 ask()에서는 Stopped가 난다"""
+    with lock:
+        for n, (owner, _, do, song) in waiting.items():
+            if unwanted(do, song):
+                try:
+                    owner.stdin.write((json.dumps(dict(n=n, do="stop")) + "\n").encode())
+                    owner.stdin.flush()
+                except (OSError, ValueError):  # 이미 꺼졌다
+                    pass
+
+
+def ask(do, on=None, song=None, **args):
     """일을 맡기고 결과를 기다린다. 중간 소식은 on(소식)으로 전한다."""
     global child, count, timer
     box = queue.SimpleQueue()
@@ -91,10 +107,12 @@ def ask(do, on=None, **args):
             child = start()
             child.stdin.write(line)
             child.stdin.flush()
-        waiting[n] = child, box
+        waiting[n] = child, box, do, song
     try:
         while True:
             m = box.get()
+            if "stopped" in m:
+                raise Stopped
             if "error" in m:
                 if m.get("trace"):
                     print(m["trace"], file=sys.stderr)
@@ -126,6 +144,7 @@ def set_priority(low):
 
 def run():
     inp, out, one = os.fdopen(0, "rb"), os.fdopen(1, "wb"), threading.Lock()
+    asked = {}  # 번호 -> 그만두라는 신호
     import analyze as A
 
     def say(n, **m):
@@ -136,6 +155,7 @@ def run():
     def work(n, do, bg=False, src=None, to=None, title="", fix=(0, 0), keep=False, art=None):
         try:
             set_priority(bg)
+            A.listen(asked[n])
             r = None
             if do == "probe":
                 r = A.probe(src, Path(src).name)
@@ -144,16 +164,28 @@ def run():
                 r = engine.devices()
             elif do == "levels":
                 Path(to).write_bytes(A.levels(src).tobytes())
+            elif do == "kicks":
+                import kicks
+                Path(to).write_bytes(kicks.find(src).tobytes())
             elif do == "cover":
                 A.cover(src, art, to)
             elif do == "analyze":
                 r = A.analyze(src, to, title, lambda pct, msg: say(n, pct=pct, msg=msg), lambda **info: say(n, playable=info), tuple(fix), keep)
             say(n, done=r)
+        except A.Stopped:
+            say(n, stopped=True)
         except Exception as e:
             say(n, error=str(e) or type(e).__name__, trace=traceback.format_exc())
         finally:
+            asked.pop(n, None)
             gc.collect()  # 풀어 낸 소리 조각은 서로를 가리키고 있어, 그냥 두면 곡마다 수십 MB씩 쌓인다
 
     for line in inp:
-        threading.Thread(target=work, kwargs=json.loads(line), daemon=True).start()
+        m = json.loads(line)
+        if m["do"] == "stop":
+            if m["n"] in asked:
+                asked[m["n"]].set()
+            continue
+        asked[m["n"]] = threading.Event()
+        threading.Thread(target=work, kwargs=m, daemon=True).start()
     os._exit(0)  # 프로그램이 닫혔거나 할 일이 없다

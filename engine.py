@@ -153,6 +153,7 @@ class Engine:
         self.cv = threading.Condition(threading.RLock())
         self.device = self.wanted = ""  # wanted: 설정한 장치, device: 실제로 쓰는 장치
         self.volume, self.rates = 0.64, {}
+        self.shape = "0,0" + ",0" * 7 + ",0,1"  # 소리 다듬기 (dsp.cs의 Parse)
         self.worked, self.stalls, self.stuck = None, 0, False  # 잘 열렸던 장치, 열렸지만 멈춘 횟수, 그래서 포기했는지
         self.track = None      # 지금 들리는 것
         self.playing = self.ended = self.broken = False
@@ -293,6 +294,15 @@ class Engine:
             self.volume = max(0.0, min(1.0, v))
             if self.out:
                 self.out.Volume(self.volume, False)
+
+    def set_dsp(self, on, pre, gains, peak, cross, width):
+        """이퀄라이저를 켰는지, preamp와 밴드 일곱 개(dB), 피크 처리(0 끔, 1 리미터, 2 클리퍼), crossfeed(0 끔, 1 약하게, 2 강하게), 좌우 폭(1이 원래)"""
+        shape = ",".join(map(str, [peak] + ([pre, *gains] if on else [0] * 8) + [cross, width]))
+        with self.cv:
+            if shape != self.shape:
+                self.shape = shape
+                if self.out:
+                    self.out.Shape(shape)
 
     def set_device(self, device):
         with self.cv:
@@ -516,6 +526,7 @@ class Engine:
                     raise Restart
         with self.cv:
             out.Volume(self.volume, True)
+            out.Shape(self.shape)
             self.out, self.out_key = out, (self.device, rate)
             if self.device == self.wanted:
                 self.worked = self.device

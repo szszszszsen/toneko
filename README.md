@@ -23,6 +23,7 @@ Requirements: 64-bit Windows 10 or later, about 400 MB of free space.
 - **Meter:** waveform, scope, spectrum, stereo vector, VU, LUFS, true peak and RMS max.
 - **Spectrogram:** with bar numbers, and the note name of the loudest bass.
 - **Beat:** tempo, first beat of the bar and key are detected automatically. Correct them by hand when they are wrong; corrections are kept per track.
+- **DSP:** 7-band equalizer with presets, crossfeed, stereo width, a five-slot rack for your own 64-bit VST and VST3 effects, and a limiter or clipper. All off by default, and the sound is untouched while they are off.
 - **Playlists:** as many as you like. Drag to reorder, or drag out of the window to copy the original files.
 - **Themes:** ten Basic themes, plus six Special ones. The layout adapts to the shape of the window.
 
@@ -76,13 +77,16 @@ You need [uv](https://docs.astral.sh/uv/).
 | `server.py` | Internal server the window talks to (reachable from this PC only) |
 | `engine.py` | Playback engine |
 | `output.cs`, `controls.cs` | WASAPI and ASIO output, media keys |
+| `dsp.cs` | Equalizer, crossfeed, stereo width, limiter and clipper |
+| `rack.py`, `rack.cs`, `vst.cs` | Effect rack: plug-in search, audio hand-over, and the separate program that runs the plug-ins |
 | `analyze.py`, `beats.py`, `worker.py` | Loudness and key analysis, tempo and first beat, analysis process |
+| `kicks.py`, `kicks_net.py` | Finds kick drums for the beat effect |
 | `web/` | Fonts |
 
 Code comments are in Korean.
 
 ## License
 
-Toneko is licensed under [GPL-3.0](LICENSE). The open-source components it uses, and their licenses, are listed in [THIRD-PARTY.txt](THIRD-PARTY.txt). ASIO is a trademark of Steinberg Media Technologies GmbH.
+Toneko is licensed under [GPL-3.0](LICENSE). The open-source components it uses, and their licenses, are listed in [THIRD-PARTY.txt](THIRD-PARTY.txt). ASIO and VST are trademarks of Steinberg Media Technologies GmbH.
 
 Made by [senjou](https://x.com/senjou_sz)

@@ -4,6 +4,7 @@ library/playlist.json      재생목록들
 settings.json              설정
 library/beats.json         사용자가 고친 박자. 곡 id -> [첫 박 위치, 템포 배율] (beats.refit)
 library/<id>/data.json     분석 결과, spec.bin 스펙트로그램
+library/<id>/kicks1.bin    킥이 울리는 시각과 세기
 library/<id>/cover.jpg     곡 커버(그림이 없는 곡은 빈 파일)
 library/<id>/audio.wav     1.1까지 쓰던 재생용 파일. 원본이 없어진 곡의 것만 남아 있다
 """
@@ -24,8 +25,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 import engine
+import rack
 import worker
-from data_version import DATA_VERSION
+from data_version import DATA_VERSION, KICKS
 
 # exe로 묶이면 화면 파일은 내부 폴더에, 분석한 곡은 exe 옆 library 폴더에 둔다
 HOME = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
@@ -53,6 +55,7 @@ lists = []    # [{id, name, ids}]
 settings = {}
 fixes = {}    # id -> [첫 박 위치, 템포 배율]
 rev = 1
+marks = 1     # 곡의 키와 BPM이 바뀐 횟수. 목록 전체(rev)를 다시 받지 않게 따로 센다
 jobs = {}     # id -> {pct, msg, playable, dur, error}
 scan = {"seq": 0, "busy": False, "found": 0, "done": 0}
 latest = None
@@ -263,6 +266,17 @@ def gain_of(sid):
     return 10 ** (min(float(norm) - s["lufs"] - up, max(0, -s["peak"] - up)) / 20)
 
 
+def shape():
+    """설정의 DSP 값을 엔진에. 손으로 고친 설정 파일의 이상한 값은 끈 것으로 본다"""
+    num = lambda v: max(-12.0, min(12.0, float(v))) if type(v) in (int, float) and v == v else 0.0
+    gains = settings.get("eqGains")
+    gains = [num(v) for v in (gains if isinstance(gains, list) else [])[:7]]
+    width = settings.get("width")
+    width = max(0.0, min(150.0, float(width))) / 100 if type(width) in (int, float) and width == width else 1.0
+    player.set_dsp(settings.get("eq") is True, num(settings.get("eqPre")), gains + [0.0] * (7 - len(gains)), {"limiter": 1, "clipper": 2}.get(str(settings.get("peak")), 0),
+                   {"light": 1, "strong": 2}.get(str(settings.get("crossfeed")), 0), width)
+
+
 def control(body):
     op = body.get("op")
     try:
@@ -324,7 +338,31 @@ def correct(sid, op):
         if fixes[sid] == [0, 0]:
             del fixes[sid]
         write(LIB / "beats.json", json.dumps(fixes))
+        if mark(sid):
+            save(False)
         return dict(fix=[float(first), power], beats=[round(float(b), 4) for b in beats], bpm=round(auto["bpm"] * 2.0 ** power, 2))
+
+
+def mark(sid):
+    """분석 결과에서 곡 전체의 키(0~11 장조, 12~23 단조)와 BPM을 뽑아 곡 정보에 적는다. 재생목록이 보여 준다. 바뀌었으면 True"""
+    global marks
+    try:
+        data = json.loads((LIB / sid / "data.json").read_text(encoding="utf-8"))
+        b, runs, total = data["beats"], data["keys"], [[0.0, 0.0] for _ in range(12)]
+        at = lambda v: b[i := max(0, min(int(v), len(b) - 2))] + (b[i + 1] - b[i]) * (v - i)
+        for (beat, key, minor), after in zip(runs, [r[0] for r in runs[1:]] + [len(b) - 1]):
+            total[int(key)][bool(minor)] += at(after) - at(beat)
+        top = max(range(12), key=lambda k: sum(total[k]))
+        new = dict(key=top + 12 * (total[top][1] > total[top][0]), bpm=round((data.get("auto") or data)["bpm"] * 2.0 ** fixes.get(sid, [0, 0])[1], 2))
+    except (OSError, ValueError, LookupError, TypeError):
+        return False
+    with lock:
+        s = entries.get(sid)
+        if not s or all(s.get(k) == v for k, v in new.items()):
+            return False
+        s.update(new)
+        marks += 1
+        return True
 
 
 def is_current(d):
@@ -334,18 +372,29 @@ def is_current(d):
     return made_with(d) == fixes.get(d.name, [0, 0]) or not Path(entries.get(d.name, {}).get("path") or "-").is_file()
 
 
+def drop_others(sid):
+    """sid를 듣기 시작했다. 지나친 곡의 일은 그만둔다. 거의 끝난 분석은 마저 해서 남긴다"""
+    for i, j in jobs.items():
+        if i != sid and not j.get("error") and j["pct"] < 55:
+            j.update(stop=True, again=False)
+    worker.stop(lambda do, song: song not in (None, sid) and (do in ("kicks", "levels") or do == "analyze" and jobs.get(song, {}).get("stop")))
+
+
 def prepare(sid, start, background):
     global latest
     with lock:
         s = entries.get(sid)
         if not s:
             return dict(error="This track is not in the list.")
-        if start and not background:
+        if start and not background and latest != sid:
             latest = sid
+            drop_others(sid)
         job = jobs.get(sid)
         if job and not (start and job.get("error")):
             if start and not background:
                 job["bg"] = False
+            if start and job.get("stop"):  # 그만두는 중인데 다시 필요해졌다
+                job["again"] = True
             return job
         d = LIB / sid
         if is_current(d):
@@ -370,10 +419,12 @@ def wait_for(sid, want):
 
 def run_job(sid):
     job, s, d = jobs[sid], entries[sid], LIB / sid
-    if not job["bg"] and latest != sid:  # 기다리는 사이 다른 곡을 골랐다
-        jobs.pop(sid, None)
-        touch()
-        return
+    with lock:
+        if not job.get("again") and (job.get("stop") or not job["bg"] and latest != sid):  # 기다리는 사이 다른 곡을 골랐다
+            jobs.pop(sid, None)
+            touch()
+            return
+        job.update(stop=False, again=False)
     try:
         src = Path(s.get("path", ""))
         if not s.get("path") or not src.is_file():
@@ -389,6 +440,8 @@ def run_job(sid):
                 job.update(info, playable=True)
             else:
                 job.update(pct=news["pct"], msg=news["msg"])
+                if job.get("stop"):  # 일을 막 맡기던 참이라 신호가 닿지 않았을 수 있다
+                    worker.stop(lambda do, song: do == "analyze" and song == sid)
             touch()
 
         keep = made_with(d) is not None  # 박자 보정만 바뀌었으면 스펙트로그램은 그대로 쓴다
@@ -396,8 +449,19 @@ def run_job(sid):
             job.update(dur=s["dur"], lufs=s["lufs"], peak=s["peak"], playable=True)
             touch()
         if not is_current(d):
-            worker.ask("analyze", on, bg=job["bg"], src=str(src), to=str(d), title=s["title"], fix=fixes.get(sid, (0, 0)), keep=keep)
+            worker.ask("analyze", on, song=sid, bg=job["bg"], src=str(src), to=str(d), title=s["title"], fix=fixes.get(sid, (0, 0)), keep=keep)
+        new = mark(sid)
         jobs.pop(sid, None)
+        touch()  # 저장이 끝나길 기다리지 않고 화면을 먼저 채운다
+        if new:
+            save(False)
+    except worker.Stopped:
+        with lock:
+            if job.get("again"):
+                job.update(pct=0, msg="Waiting", playable=False)
+                analyze_pool.submit(run_job, sid)
+            else:
+                jobs.pop(sid, None)
     except Exception as e:
         traceback.print_exc()
         job.update(error=str(e) or type(e).__name__)
@@ -413,8 +477,10 @@ def levels_file(sid):
             try:
                 f.parent.mkdir(parents=True, exist_ok=True)  # 처음 듣는 곡은 분석이 폴더를 만들기 전에 물어 온다
                 tmp = f.with_suffix(".tmp")
-                worker.ask("levels", src=str(src), to=str(tmp))
+                worker.ask("levels", song=sid, src=str(src), to=str(tmp))
                 tmp.replace(f)
+            except worker.Stopped:
+                pass
             except Exception:
                 traceback.print_exc()
     return f
@@ -435,7 +501,33 @@ def cover_file(sid):
     return f
 
 
-levels_lock, cover_lock, write_lock = threading.Lock(), threading.Lock(), threading.Lock()
+kicks_for = None  # 화면이 마지막으로 킥을 물은 곡
+
+
+def kicks_file(sid, ahead=False):
+    """킥이 울리는 시각과 세기 (kicks.py). 처음 물을 때 원본에서 찾아 둔다. 찾는 방식이 바뀌면 이름의 번호를 올린다.
+    ahead: 다음 곡 것을 미리 찾는다. 차례를 기다리는 사이 다른 곡으로 넘어갔으면 찾지 않는다"""
+    global kicks_for
+    if not ahead:
+        kicks_for = sid
+    now = kicks_for
+    f, src = LIB / sid / f"kicks{KICKS}.bin", Path(entries.get(sid, {}).get("path") or "-")
+    with kicks_lock:
+        src = src if src.is_file() else f.parent / "audio.wav"
+        if not f.exists() and src.is_file() and kicks_for == now:
+            try:
+                f.parent.mkdir(parents=True, exist_ok=True)
+                tmp = f.with_suffix(".tmp")
+                worker.ask("kicks", song=sid, bg=player.view().get("id") != sid, src=str(src), to=str(tmp))
+                tmp.replace(f)
+            except worker.Stopped:
+                pass
+            except Exception:
+                traceback.print_exc()
+    return f
+
+
+levels_lock, cover_lock, write_lock, kicks_lock = threading.Lock(), threading.Lock(), threading.Lock(), threading.Lock()
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -480,10 +572,12 @@ class Handler(SimpleHTTPRequestHandler):
             with news:
                 if "tick" in query:
                     news.wait_for(lambda: str(tick) != query["tick"][0], 25)
-                out = dict(rev=rev, tick=tick, jobs={k: dict(v) for k, v in jobs.items()}, scan=dict(scan))
+                out = dict(rev=rev, tick=tick, marks=marks, jobs={k: dict(v) for k, v in jobs.items()}, scan=dict(scan), rack=rack.view())
                 if seen != str(rev):
                     used = {i for l in lists for i in l["ids"]}
                     out.update(lists=lists, songs=[s for i, s in entries.items() if i in used])
+                elif query.get("marks", [str(marks)])[0] != str(marks):
+                    out.update(tags={i: [s["key"], s["bpm"]] for i, s in entries.items() if "key" in s})
                 return self.reply(out)
         if path == "/api/player":  # 재생 상태. 바뀌거나, 재생 중이면 1초가 지나면 답한다
             return self.reply(player.wait(int(parse_qs(url.query).get("seq", ["-1"])[0]), 1))
@@ -493,6 +587,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_bytes(struct.pack("<ii", rate, at) + data)
         if path == "/api/devices":
             return self.reply(worker.devices())
+        if path == "/api/plugins":
+            return self.reply(rack.plugins())
         if path == "/api/settings":
             return self.reply(settings)
         m = re.match(r"^/library/([0-9a-f]{16})/(data\.json|spec\.bin)$", path)
@@ -501,6 +597,9 @@ class Handler(SimpleHTTPRequestHandler):
         m = re.match(r"^/library/([0-9a-f]{16})/levels\.bin$", path)
         if m:
             return self.send_media(levels_file(m[1]), "no-store")
+        m = re.match(r"^/library/([0-9a-f]{16})/kicks\.bin$", path)
+        if m:
+            return self.send_media(kicks_file(m[1], url.query == "ahead"), "no-store")
         m = re.match(r"^/library/([0-9a-f]{16})/cover\.jpg$", path)
         if m:
             f = cover_file(m[1])
@@ -589,7 +688,14 @@ class Handler(SimpleHTTPRequestHandler):
                     del settings[k]
                 write(HOME / "settings.json", json.dumps(settings, ensure_ascii=False, indent=1))
             on_settings(settings)
+            shape()
+            rack.sync(settings)
             player.set_device(settings.get("device", ""))
+        elif path == "/api/rack":
+            if body.get("op") == "scan":
+                threading.Thread(target=rack.search, daemon=True).start()
+            else:
+                rack.order(body.get("op"), int(body.get("key") or 0))
         elif path in ("/api/add", "/api/open", "/api/drop"):
             # add: 경로 직접, open: 파일/폴더 선택 창, drop: 창에 끌어다 놓은 것
             paths = body.get("paths", []) if path == "/api/add" else on_open(body.get("kind", "files")) if path == "/api/open" else on_drop(body.get("count", 1))
@@ -670,10 +776,22 @@ def make_server():
     load_playlist()  # 포트를 잡은 뒤에만 library를 건드린다
     global player
     player = engine.Engine(sound_of, gain_of)
+    shape()
     player.set_device(settings.get("device", ""))
 
     def soon():
+        try:
+            rack.begin(LIB / "vst", settings, lambda: engine.native(), touch)
+        except Exception:
+            traceback.print_exc()
         time.sleep(1)
+        old = [i for i, s in list(entries.items()) if "key" not in s and (LIB / i / "data.json").exists()]  # 키와 BPM을 적어 두지 않던 버전에서 분석한 곡
+        new = False
+        for i in old:
+            new |= mark(i)
+            time.sleep(0.002)  # 재생 중인 소리를 막지 않게
+        if new:
+            save(False)
         warm_up()
 
     threading.Thread(target=soon, daemon=True).start()
