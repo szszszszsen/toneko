@@ -1,4 +1,4 @@
-"""음원 하나를 분석해 화면이 쓰는 data.json, spec.bin 을 만든다.
+"""음원 하나를 분석해 화면이 쓰는 data.z, spec.z 를 만든다 (store.py).
 
 사용: python analyze.py <음원> <출력 폴더>
 """
@@ -8,7 +8,6 @@ import re
 import struct
 import sys
 import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from pathlib import Path
@@ -18,6 +17,7 @@ import numpy as np
 import soxr
 
 import beats as beat_finder
+import store
 from engine import frames
 from data_version import DATA_VERSION
 
@@ -227,7 +227,7 @@ def stft_mag(x, n_fft, hop, lo=0, hi=None):
 
 
 def write_spectrogram(out, x):
-    """한 채널로 합친 신호 x -> spec.bin (프레임마다 20Hz~20kHz 로그 간격 160칸, 0~255 = -85~-10dB)"""
+    """한 채널로 합친 신호 x -> spec.z (프레임마다 20Hz~20kHz 로그 간격 160칸, 0~255 = -85~-10dB)"""
     out = Path(out)
     edges = np.geomspace(20, 20000, SPEC_BINS + 1)
     centres = np.sqrt(edges[1:] * edges[:-1])
@@ -253,9 +253,7 @@ def write_spectrogram(out, x):
     # 저음은 긴 창(음높이가 또렷), 고음은 짧은 창(타격이 또렷). 먼저 보여 줄 것이라 셋을 동시에 계산한다
     with team(3) as ex:
         list(ex.map(fill, (8192, 4096, 2048), (0, 300, 1500), (300, 1500, 1e9)))
-    tmp = out / "spec.tmp"
-    tmp.write_bytes(res.tobytes())
-    tmp.replace(out / "spec.bin")
+    store.write(out, "spec", res.tobytes())
 
 
 def b64(a):
@@ -414,7 +412,7 @@ def analyze(src, out, title, progress=lambda pct, msg: None, playable=lambda **i
     mono = y.mean(axis=0)
     with team(1) as ex:
         loud = ex.submit(loudness, y)
-        if not (keep and (out / "spec.bin").exists()):
+        if not (keep and store.has(out, "spec")):
             write_spectrogram(out, mono)
     lufs_m, lufs_s, lufs_i = loud.result()
     peak = round(float(20 * np.log10(np.abs(y).max() + 1e-9)), 1)
@@ -429,7 +427,7 @@ def analyze(src, out, title, progress=lambda pct, msg: None, playable=lambda **i
     mono22 = soxr.resample(mono, SR, 22050, quality="soxr_hq")
     size = -(-len(mono) // 2)
     mono22 = np.pad(mono22[:size], (0, max(0, size - len(mono22))))
-    old = json.loads((out / "data.json").read_text(encoding="utf-8")) if keep else {}
+    old = json.loads(store.read(out, "data")) if keep else {}
     if "auto" in old:  # 박자 보정만 바뀐 경우
         base, constant, bpm = old["auto"]["beats"], old["constant"], old["auto"]["bpm"]
     else:
@@ -487,16 +485,7 @@ def analyze(src, out, title, progress=lambda pct, msg: None, playable=lambda **i
         drums=[],  # 1.5.0까지는 여기에 킥이 있었다. 지금은 kicks.py가 따로 찾는다
         dots=b64(dots.transpose(2, 0, 1)), lr=b64(100 * lr), lows=b64(100 * lows), highs=b64(100 * highs),
     )
-    tmp = out / "data.tmp"
-    tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    for wait in (0.05,) * 40 + (None,):  # 화면이 이전 결과를 읽는 중이면 잠깐 기다린다
-        try:
-            tmp.replace(out / "data.json")
-            break
-        except PermissionError:
-            if wait is None:
-                raise
-            time.sleep(wait)
+    store.write(out, "data", json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode())
     progress(100, "Done")
     return data["dur"]
 

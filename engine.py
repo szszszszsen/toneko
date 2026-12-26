@@ -324,6 +324,11 @@ class Engine:
                         t, pos = track, (n + h - at) / track.rate
             return t, pos
 
+    def holding(self):
+        """지금 곡과 이어질 곡의 id"""
+        with self.cv:
+            return {t.id for t in self.tracks.values()} | {self.following, self.track and self.track.id}
+
     def view(self):
         with self.cv:
             t, pos = self.where()

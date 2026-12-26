@@ -3,9 +3,10 @@
 library/playlist.json      재생목록들
 settings.json              설정
 library/beats.json         사용자가 고친 박자. 곡 id -> [첫 박 위치, 템포 배율] (beats.refit)
-library/<id>/data.json     분석 결과, spec.bin 스펙트로그램
+library/<id>/data.z        분석 결과, spec.z 스펙트로그램, levels.z 음량 (store.py). data.z의 수정 시각이 마지막으로 들은 때
 library/<id>/kicks1.bin    킥이 울리는 시각과 세기
-library/<id>/cover.jpg     곡 커버(그림이 없는 곡은 빈 파일)
+library/<id>/cover.id      커버 그림의 이름(그림이 없는 곡은 빈 파일)
+library/covers/<이름>.jpg  커버 그림. 같은 그림은 하나만 둔다
 library/<id>/audio.wav     1.1까지 쓰던 재생용 파일. 원본이 없어진 곡의 것만 남아 있다
 """
 import hashlib
@@ -19,6 +20,7 @@ import sys
 import threading
 import time
 import traceback
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -26,6 +28,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import engine
 import rack
+import store
 import worker
 from data_version import DATA_VERSION, KICKS
 
@@ -38,6 +41,7 @@ HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 AUDIO = {".mp3", ".wav", ".flac", ".ogg", ".oga", ".opus", ".m4a", ".m4b", ".aac", ".aif", ".aiff", ".wma", ".ape", ".wv", ".tta", ".mp2", ".mka"}
 COVERS = [n + e for n in ("cover", "folder", "front") for e in (".jpg", ".jpeg", ".png")]
 LISTS = {".m3u", ".m3u8"}
+LIMIT = 500  # 분석 결과를 두는 용량(MB)의 기본값
 ID = re.compile(r"^[0-9a-f]{16}$")
 
 on_focus = on_fullscreen = on_quit = on_ready = lambda: None  # 프로그램 창이 있으면 app.py가 채운다
@@ -299,9 +303,8 @@ def control(body):
 def made_with(d):
     """data.json을 만들 때 쓴 박자 보정. 옛 분석 방식의 결과면 None"""
     try:
-        with open(d / "data.json", encoding="utf-8") as f:
-            m = re.match(r'\{"version":(\d+)(?:,"fix":\[([\d.]+),(-?\d+)\])?', f.read(80))
-    except OSError:
+        m = re.match(rb'\{"version":(\d+)(?:,"fix":\[([\d.]+),(-?\d+)\])?', store.head(d, 80))
+    except (OSError, zlib.error):
         return None
     return [float(m[2] or 0), int(m[3] or 0)] if m and int(m[1]) >= DATA_VERSION else None
 
@@ -315,7 +318,10 @@ def correct(sid, op):
         if not Path(s.get("path") or "-").is_file():
             return dict(error="Original file not found.")
         from beats import refit
-        data = json.loads((d / "data.json").read_text(encoding="utf-8"))
+        try:
+            data = json.loads(store.read(d, "data"))
+        except (OSError, ValueError):
+            return dict(error="This track has not been analyzed yet.")
         auto = data.get("auto") or dict(beats=data["beats"], bpm=data["bpm"])  # 보정 기능이 없던 때의 결과는 그 자체가 자동값
         first, power = fixes.get(sid, [0, 0])
         move = {"later": 1, "earlier": -1, "later16": 0.25, "earlier16": -0.25}.get(op)  # 몇 박 옮길지. 16은 1/16마디
@@ -347,7 +353,7 @@ def mark(sid):
     """분석 결과에서 곡 전체의 키(0~11 장조, 12~23 단조)와 BPM을 뽑아 곡 정보에 적는다. 재생목록이 보여 준다. 바뀌었으면 True"""
     global marks
     try:
-        data = json.loads((LIB / sid / "data.json").read_text(encoding="utf-8"))
+        data = json.loads(store.read(LIB / sid, "data"))
         b, runs, total = data["beats"], data["keys"], [[0.0, 0.0] for _ in range(12)]
         at = lambda v: b[i := max(0, min(int(v), len(b) - 2))] + (b[i + 1] - b[i]) * (v - i)
         for (beat, key, minor), after in zip(runs, [r[0] for r in runs[1:]] + [len(b) - 1]):
@@ -367,7 +373,7 @@ def mark(sid):
 
 def is_current(d):
     """분석 결과가 있고, 지금 분석 방식으로 만든 것인지. 원본이 없어진 곡은 옛 결과라도 쓴다."""
-    if not ((d / "data.json").exists() and (d / "spec.bin").exists()):
+    if not (store.has(d, "data") and store.has(d, "spec")):
         return False
     return made_with(d) == fixes.get(d.name, [0, 0]) or not Path(entries.get(d.name, {}).get("path") or "-").is_file()
 
@@ -399,8 +405,10 @@ def prepare(sid, start, background):
         d = LIB / sid
         if is_current(d):
             if "lufs" not in s:  # 음량을 따로 적어 두지 않던 버전에서 분석한 곡
-                m = json.loads((d / "data.json").read_text(encoding="utf-8"))["lufs"]
+                m = json.loads(store.read(d, "data"))["lufs"]
                 s.update(lufs=m["i"], peak=m["peak"])
+            if start:
+                heard(d)
             return dict(ready=True, dur=s["dur"], lufs=s["lufs"], peak=s["peak"])
         if not start:
             return dict(cancelled=True)
@@ -445,7 +453,7 @@ def run_job(sid):
             touch()
 
         keep = made_with(d) is not None  # 박자 보정만 바뀌었으면 스펙트로그램은 그대로 쓴다
-        if keep and (d / "spec.bin").exists() and "lufs" in s:
+        if keep and store.has(d, "spec") and "lufs" in s:
             job.update(dur=s["dur"], lufs=s["lufs"], peak=s["peak"], playable=True)
             touch()
         if not is_current(d):
@@ -455,6 +463,7 @@ def run_job(sid):
         touch()  # 저장이 끝나길 기다리지 않고 화면을 먼저 채운다
         if new:
             save(False)
+        tidy()
     except worker.Stopped:
         with lock:
             if job.get("again"):
@@ -468,37 +477,70 @@ def run_job(sid):
     touch()
 
 
-def levels_file(sid):
-    """0.02초마다의 true peak과 평균 제곱. 처음 물을 때 원본에서 재어 둔다"""
-    f, src = LIB / sid / "levels.bin", Path(entries.get(sid, {}).get("path") or "-")
+def levels_ready(sid):
+    """0.02초마다의 true peak과 평균 제곱. 처음 물을 때 원본에서 재어 두고, 그 폴더를 돌려준다"""
+    d, src = LIB / sid, Path(entries.get(sid, {}).get("path") or "-")
     with levels_lock:
-        src = src if src.is_file() else f.parent / "audio.wav"
-        if not f.exists() and src.is_file() and player.view().get("id") == sid:  # 기다리는 사이 다른 곡으로 넘어갔으면 재지 않는다
+        src = src if src.is_file() else d / "audio.wav"
+        if not store.has(d, "levels") and src.is_file() and player.view().get("id") == sid:  # 기다리는 사이 다른 곡으로 넘어갔으면 재지 않는다
             try:
-                f.parent.mkdir(parents=True, exist_ok=True)  # 처음 듣는 곡은 분석이 폴더를 만들기 전에 물어 온다
-                tmp = f.with_suffix(".tmp")
-                worker.ask("levels", song=sid, src=str(src), to=str(tmp))
-                tmp.replace(f)
+                d.mkdir(parents=True, exist_ok=True)  # 처음 듣는 곡은 분석이 폴더를 만들기 전에 물어 온다
+                worker.ask("levels", song=sid, src=str(src), to=str(d))
             except worker.Stopped:
                 pass
             except Exception:
                 traceback.print_exc()
-    return f
+    return d
 
 
 def cover_file(sid):
     """곡 커버. 처음 물을 때 만들어 둔다. 빈 파일은 곡 안에 그림이 없다는 뜻이라, 그때는 같은 폴더에 그림이 생겼는지만 본다"""
-    f, src = LIB / sid / "cover.jpg", Path(entries.get(sid, {}).get("path") or "-")
+    f, src = LIB / sid / "cover.id", Path(entries.get(sid, {}).get("path") or "-")
     with cover_lock:
-        if src.is_file() and not (f.exists() and f.stat().st_size):
+        share_cover(f.parent)
+        picture = cover_of(f)
+        if src.is_file() and not (picture and picture.is_file()):
             art = next((str(p) for n in COVERS if (p := src.with_name(n)).is_file()), None)
-            if art or not f.exists():
+            if art or picture or not f.exists():
                 try:
                     f.parent.mkdir(parents=True, exist_ok=True)
-                    worker.ask("cover", src=str(src), art=art, to=str(f))
+                    worker.ask("cover", src=str(src), art=art, to=str(f.with_name("cover.jpg")))
+                    share_cover(f.parent)
                 except Exception:
                     traceback.print_exc()
-    return f
+        return cover_of(f)
+
+
+def cover_of(f):
+    """cover.id가 가리키는 그림. 그림이 없는 곡이거나 아직 모르면 None"""
+    try:
+        name = f.read_text("ascii")
+    except (OSError, ValueError):
+        return None
+    return LIB / "covers" / (name + ".jpg") if ID.match(name) else None
+
+
+def share_cover(d):
+    """곡 폴더의 cover.jpg를 covers로 옮긴다. 같은 그림이 이미 있으면 이름만 적는다. cover_lock을 잡고 부른다"""
+    f, name = d / "cover.jpg", ""
+    try:
+        data = f.read_bytes()
+        if data:
+            name = hashlib.sha256(data).hexdigest()[:16]
+            to = LIB / "covers" / (name + ".jpg")
+            if not to.exists():
+                to.parent.mkdir(exist_ok=True)
+                tmp = to.with_suffix(".tmp")
+                tmp.write_bytes(data)
+                tmp.replace(to)
+        tmp = d / "cover.new"
+        tmp.write_text(name, "ascii")
+        tmp.replace(d / "cover.id")
+        f.unlink()
+    except FileNotFoundError:
+        pass
+    except OSError:  # 다른 곳에서 읽는 중. 다음에 다시 한다
+        traceback.print_exc()
 
 
 kicks_for = None  # 화면이 마지막으로 킥을 물은 곡
@@ -527,6 +569,87 @@ def kicks_file(sid, ahead=False):
     return f
 
 
+# ---------- 분석 결과의 용량 ----------
+def heard(d):
+    """지금 들은 곡으로 적는다. 용량을 넘으면 오래 안 들은 곡의 분석 결과부터 지운다"""
+    for name in ("data.z", store.OLD["data"]):
+        try:
+            return os.utime(d / name)
+        except OSError:
+            pass
+
+
+def compress():
+    """1.6까지 압축하지 않고 둔 분석 결과를 조금씩 압축한다. 다 한 뒤에야 용량을 잰다"""
+    global packed
+    worker.set_priority(True)
+    for d in list(LIB.glob("*")):
+        if d.is_dir() and ID.match(d.name):
+            for name in store.OLD:
+                if (d / store.OLD[name]).exists():
+                    store.convert(d, name, lock)
+                    time.sleep(0.02)
+            if (d / "cover.jpg").exists():
+                with cover_lock:
+                    share_cover(d)
+    packed = True
+    tidy()
+
+
+def sizes():
+    """(곡 폴더마다 [마지막으로 들은 때, 크기, 커버], 커버마다 크기)"""
+    songs, covers = {}, {}
+    for d in os.scandir(LIB):
+        if d.is_dir() and ID.match(d.name):
+            at = size = 0
+            for f in os.scandir(d.path):
+                s = f.stat()
+                size += s.st_size
+                if f.name in ("data.z", store.OLD["data"]):
+                    at = max(at, s.st_mtime)
+            songs[d.name] = at, size, cover_of(Path(d.path, "cover.id"))
+        elif d.name == "covers":
+            covers = {Path(f.path): f.stat().st_size for f in os.scandir(d.path)}
+    return songs, covers
+
+
+def tidy():
+    """분석 결과가 정한 용량을 넘으면 오래 안 들은 곡의 것부터 지운다. 다시 만들 수 없는, 원본이 없는 곡의 것은 남긴다"""
+    limit = settings.get("cacheLimit", LIMIT)
+    limit = float(limit) * 1048576 if type(limit) in (int, float) and limit >= 0 else LIMIT * 1048576  # 0은 제한 없음
+    if not packed:
+        return
+    with tidy_lock:
+        try:
+            with cover_lock:  # 커버를 막 옮기는 중이면 그 그림이 남는 것으로 보일 수 있다
+                songs, covers = sizes()
+                uses = {}
+                for _, _, c in songs.values():
+                    uses[c] = uses.get(c, 0) + 1
+                for c in covers.keys() - uses.keys():
+                    c.unlink(missing_ok=True)
+                    covers.pop(c)
+            total = sum(s for _, s, _ in songs.values()) + sum(covers.values())
+            for sid, (_, size, c) in sorted(songs.items(), key=lambda v: v[1][0]):
+                if not limit or total <= limit:
+                    break
+                if not Path(entries.get(sid, {}).get("path") or "-").is_file():
+                    continue
+                with cover_lock, lock:  # 커버를 만드는 동안 목록까지 붙잡지 않게 이 순서로
+                    if sid in jobs or sid == latest or sid in player.holding():
+                        continue
+                    shutil.rmtree(LIB / sid, ignore_errors=True)
+                    total -= size
+                    uses[c] -= 1
+                    if c in covers and not uses[c]:
+                        c.unlink(missing_ok=True)
+                        total -= covers.pop(c)
+        except OSError:
+            traceback.print_exc()
+
+
+packed = False  # 옛 분석 결과를 다 압축했는지
+tidy_lock = threading.Lock()
 levels_lock, cover_lock, write_lock, kicks_lock = threading.Lock(), threading.Lock(), threading.Lock(), threading.Lock()
 
 
@@ -591,19 +714,20 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(rack.plugins())
         if path == "/api/settings":
             return self.reply(settings)
-        m = re.match(r"^/library/([0-9a-f]{16})/(data\.json|spec\.bin)$", path)
+        m = re.match(r"^/library/([0-9a-f]{16})/(data|spec|levels)\.(json|bin)$", path)
         if m:
-            return self.send_media(LIB / m[1] / m[2], "no-store")  # 브라우저 엔진이 디스크에 한 벌 더 쌓아 두지 않게 한다
-        m = re.match(r"^/library/([0-9a-f]{16})/levels\.bin$", path)
-        if m:
-            return self.send_media(levels_file(m[1]), "no-store")
+            try:
+                body = store.read(levels_ready(m[1]) if m[2] == "levels" else LIB / m[1], m[2])
+            except (OSError, ValueError):
+                return self.send_error(404)
+            return self.send_bytes(body)
         m = re.match(r"^/library/([0-9a-f]{16})/kicks\.bin$", path)
         if m:
             return self.send_media(kicks_file(m[1], url.query == "ahead"), "no-store")
         m = re.match(r"^/library/([0-9a-f]{16})/cover\.jpg$", path)
         if m:
             f = cover_file(m[1])
-            if f.is_file() and f.stat().st_size:
+            if f and f.is_file():
                 return self.send_media(f, "no-store")
             self.send_response(204)  # 커버가 없는 곡
             return self.end_headers()
@@ -691,6 +815,7 @@ class Handler(SimpleHTTPRequestHandler):
             shape()
             rack.sync(settings)
             player.set_device(settings.get("device", ""))
+            threading.Thread(target=tidy, daemon=True).start()
         elif path == "/api/rack":
             if body.get("op") == "scan":
                 threading.Thread(target=rack.search, daemon=True).start()
@@ -785,7 +910,7 @@ def make_server():
         except Exception:
             traceback.print_exc()
         time.sleep(1)
-        old = [i for i, s in list(entries.items()) if "key" not in s and (LIB / i / "data.json").exists()]  # 키와 BPM을 적어 두지 않던 버전에서 분석한 곡
+        old = [i for i, s in list(entries.items()) if "key" not in s and store.has(LIB / i, "data")]  # 키와 BPM을 적어 두지 않던 버전에서 분석한 곡
         new = False
         for i in old:
             new |= mark(i)
@@ -793,6 +918,7 @@ def make_server():
         if new:
             save(False)
         warm_up()
+        compress()
 
     threading.Thread(target=soon, daemon=True).start()
     return httpd

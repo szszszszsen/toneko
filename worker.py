@@ -12,7 +12,7 @@ import threading
 import traceback
 from pathlib import Path
 
-IDLE = 60  # 이만큼(초) 일이 없으면 끈다
+IDLE, READY = 10, 60  # 이만큼(초) 일이 없으면 끈다. READY는 첫 분석을 위해 미리 띄워 두었을 때
 
 lock = threading.Lock()
 listing = threading.Lock()  # 장치 목록은 한 번에 하나씩
@@ -125,7 +125,7 @@ def ask(do, on=None, song=None, **args):
         with lock:
             del waiting[n]
             if not waiting:
-                timer = threading.Timer(IDLE, rest)
+                timer = threading.Timer(READY if do == "ready" else IDLE, rest)
                 timer.daemon = True
                 timer.start()
 
@@ -163,7 +163,8 @@ def run():
                 import engine
                 r = engine.devices()
             elif do == "levels":
-                Path(to).write_bytes(A.levels(src).tobytes())
+                import store
+                store.write(Path(to), "levels", A.levels(src).tobytes())
             elif do == "kicks":
                 import kicks
                 Path(to).write_bytes(kicks.find(src).tobytes())

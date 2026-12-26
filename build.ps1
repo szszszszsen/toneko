@@ -23,8 +23,11 @@ Copy-Item "$PSScriptRoot\web\*.ttf", "$PSScriptRoot\web\LICENSE_*" "$PSScriptRoo
 # 소리와 분석을 맡는 엔진
 uv run pyinstaller host.py --name "Toneko Engine" --icon "$PSScriptRoot\icon.ico" --noconfirm --windowed --log-level WARN `
   --workpath "$work\work" --specpath $work --distpath "$work\dist" `
-  --add-data "$PSScriptRoot\output.dll;." --add-data "$PSScriptRoot\Toneko Rack.exe;." --hidden-import analyze --exclude-module tkinter --exclude-module webview
+  --add-data "$PSScriptRoot\output.dll;." --add-data "$PSScriptRoot\Toneko Rack.exe;." --hidden-import analyze --exclude-module tkinter --exclude-module webview --exclude-module _ssl --exclude-module _hashlib
 if ($LASTEXITCODE) { throw "build failed" }
+# 음악에 쓰지 않는 영상 인코더 빼기 (Visual Studio Build Tools가 없으면 그대로 둔다)
+uv run python slim.py "$work\dist\Toneko Engine" "$work\stubs"
+if ($LASTEXITCODE) { throw "slim failed" }
 robocopy "$work\dist\Toneko Engine" "$PSScriptRoot\Toneko\engine" /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "copy failed (is Toneko still running?)" }
 Write-Output "OK: $PSScriptRoot\Toneko\Toneko.exe"

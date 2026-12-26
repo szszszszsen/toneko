@@ -25,7 +25,7 @@ Requirements: 64-bit Windows 10 or later, about 400 MB of free space.
 - **Beat:** tempo, first beat of the bar and key are detected automatically. Correct them by hand when they are wrong; corrections are kept per track.
 - **DSP:** 7-band equalizer with presets, crossfeed, stereo width, a five-slot rack for your own 64-bit VST and VST3 effects, and a limiter or clipper. All off by default, and the sound is untouched while they are off.
 - **Playlists:** as many as you like. Drag to reorder, or drag out of the window to copy the original files.
-- **Themes:** ten Basic themes, plus six Special ones. The layout adapts to the shape of the window.
+- **Themes:** ten Basic themes, plus seven Special ones. The layout adapts to the shape of the window.
 
 Tempo and key are estimates and can be wrong.
 
@@ -81,6 +81,8 @@ You need [uv](https://docs.astral.sh/uv/).
 | `rack.py`, `rack.cs`, `vst.cs` | Effect rack: plug-in search, audio hand-over, and the separate program that runs the plug-ins |
 | `analyze.py`, `beats.py`, `worker.py` | Loudness and key analysis, tempo and first beat, analysis process |
 | `kicks.py`, `kicks_net.py` | Finds kick drums for the beat effect |
+| `store.py` | Reads and writes the compressed analysis files |
+| `slim.py` | Leaves the video encoders out of the build (needs Visual Studio Build Tools; skipped without them) |
 | `web/` | Fonts |
 
 Code comments are in Korean.

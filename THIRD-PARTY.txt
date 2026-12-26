@@ -8,16 +8,11 @@ Component                      License                         Source
 -----------------------------  ------------------------------  ----------------------------------------------
 Python 3.11                    PSF License                     https://www.python.org
 PyAV 18.1.1                    BSD-3-Clause                    https://github.com/PyAV-Org/PyAV
-FFmpeg (in PyAV)               LGPL-3.0-or-later               https://ffmpeg.org
-x264 (in PyAV)                 GPL-2.0-or-later                https://www.videolan.org/developers/x264.html
-x265 (in PyAV)                 GPL-2.0-or-later                https://bitbucket.org/multicoreware/x265_git
-dav1d, libvpx, Opus, WebP      BSD                             https://github.com/PyAV-Org/pyav-ffmpeg
-SVT-AV1, libvmaf               BSD                             https://github.com/PyAV-Org/pyav-ffmpeg
-oneVPL                         MIT                             https://github.com/PyAV-Org/pyav-ffmpeg
+FFmpeg (in PyAV, GPL build)    GPL-3.0-or-later                https://ffmpeg.org
+dav1d, Opus                    BSD                             https://github.com/PyAV-Org/pyav-ffmpeg
 libiconv                       LGPL-2.1-or-later               https://www.gnu.org/software/libiconv/
 zlib                           zlib                            https://zlib.net
 GCC runtime libraries          GPL-3.0 with runtime exception  https://gcc.gnu.org
-OpenSSL 3                      Apache-2.0                      https://www.openssl.org
 NumPy 2.4.6 (with OpenBLAS)    BSD-3-Clause and others         https://github.com/numpy/numpy
 python-soxr 1.2.0 (libsoxr)    LGPL-2.1-or-later               https://github.com/dofuuz/python-soxr
 Python.NET 3.2.1, clr-loader   MIT                             https://github.com/pythonnet/pythonnet
@@ -27,7 +22,8 @@ VST 3 interfaces (in vst.cs)   MIT                             https://github.co
 DejaVu Sans Mono               DejaVu Fonts License            web/LICENSE_DEJAVU
 Lato                           SIL Open Font License 1.1       web/LICENSE_LATO
 
-The FFmpeg, x264 and x265 libraries are unmodified copies from the PyAV package on PyPI.
+The FFmpeg libraries are unmodified copies from the PyAV package on PyPI. The video encoders that
+package also contains are not included; small placeholder files made by slim.py take their place.
 Their sources and the build scripts used for them: https://github.com/PyAV-Org/pyav-ffmpeg
 
 GPL-3.0 text: LICENSE. The LGPL-2.1 text is below. Other GNU licenses: https://www.gnu.org/licenses/
