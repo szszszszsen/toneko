@@ -22,10 +22,10 @@ Requirements: 64-bit Windows 10 or later, about 400 MB of free space.
 - **Formats:** mp3, wav, flac, ogg, opus, m4a, aac, aiff, wma, ape, wv, tta, mka, and m3u/m3u8 playlists.
 - **Meter:** waveform, scope, spectrum, stereo vector, VU, LUFS, true peak and RMS max.
 - **Spectrogram:** with bar numbers, and the note name of the loudest bass.
-- **Beat:** tempo, first beat of the bar and key are detected automatically. Correct them by hand when they are wrong; corrections are kept per track.
+- **Beat:** tempo, first beat of the bar and key are detected automatically, and tempo changes within a track are followed. Correct them by hand when they are wrong; corrections are kept per track.
 - **DSP:** 7-band equalizer with presets, crossfeed, stereo width, a five-slot rack for your own 64-bit VST and VST3 effects, and a limiter or clipper. All off by default, and the sound is untouched while they are off.
 - **Playlists:** as many as you like. Drag to reorder, or drag out of the window to copy the original files.
-- **Themes:** ten Basic themes, plus nine Special ones. The layout adapts to the shape of the window.
+- **Themes:** ten Basic themes, plus ten Special ones. The layout adapts to the shape of the window.
 
 Tempo and key are estimates and can be wrong.
 
@@ -80,7 +80,9 @@ You need [uv](https://docs.astral.sh/uv/).
 | `dsp.cs` | Equalizer, crossfeed, stereo width, limiter and clipper |
 | `rack.py`, `rack.cs`, `vst.cs` | Effect rack: plug-in search, audio hand-over, and the separate program that runs the plug-ins |
 | `analyze.py`, `beats.py`, `worker.py` | Loudness and key analysis, tempo and first beat, analysis process |
+| `turns.py` | Follows tempo changes within a track |
 | `kicks.py`, `kicks_net.py` | Finds kick drums for the beat effect |
+| `cover.py` | Prepares cover art |
 | `store.py` | Reads and writes the compressed analysis files |
 | `slim.py` | Leaves the video encoders out of the build (needs Visual Studio Build Tools; skipped without them) |
 | `web/` | Fonts |

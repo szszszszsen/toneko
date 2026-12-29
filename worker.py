@@ -41,7 +41,10 @@ def start():
 def listen(p):
     global child
     for line in p.stdout:
-        m = json.loads(line)
+        try:
+            m = json.loads(line)
+        except ValueError:  # 드라이버나 라이브러리가 제멋대로 찍은 글
+            continue
         with lock:
             box = waiting.get(m["n"])
         if box:
@@ -67,6 +70,9 @@ def devices():
     """출력 장치 목록. 띄웠다 내려도 자원을 다 돌려주지 않는 ASIO 드라이버가 있어, 한 번 쓰고 끝나는 프로세스에 맡긴다"""
     with listing:
         p = spawn()
+        late = threading.Timer(40, p.kill)  # 대답하지 않는 ASIO 드라이버
+        late.daemon = True
+        late.start()
         try:
             p.stdin.write(b'{"n": 0, "do": "devices"}\n')
             p.stdin.flush()
@@ -75,6 +81,7 @@ def devices():
             p.stdin.close()
             p.stdout.close()
             p.wait()
+            late.cancel()
 
 
 def stop(unwanted):
@@ -143,7 +150,8 @@ def set_priority(low):
 
 
 def run():
-    inp, out, one = os.fdopen(0, "rb"), os.fdopen(1, "wb"), threading.Lock()
+    inp, out, one = os.fdopen(0, "rb"), os.fdopen(os.dup(1), "wb"), threading.Lock()
+    os.dup2(os.open(os.devnull, os.O_WRONLY), 1)  # 라이브러리나 드라이버가 찍는 글이 답에 섞이지 않게
     asked = {}  # 번호 -> 그만두라는 신호
     import analyze as A
 
@@ -152,7 +160,7 @@ def run():
             out.write((json.dumps(dict(m, n=n)) + "\n").encode())
             out.flush()
 
-    def work(n, do, bg=False, src=None, to=None, title="", fix=(0, 0), keep=False, art=None):
+    def work(n, do, bg=False, src=None, to=None, title="", fix=(0, 0), keep=False):
         try:
             set_priority(bg)
             A.listen(asked[n])
@@ -168,8 +176,8 @@ def run():
             elif do == "kicks":
                 import kicks
                 Path(to).write_bytes(kicks.find(src).tobytes())
-            elif do == "cover":
-                A.cover(src, art, to)
+            elif do == "turns":
+                r = A.recheck(src, to, title)
             elif do == "analyze":
                 r = A.analyze(src, to, title, lambda pct, msg: say(n, pct=pct, msg=msg), lambda **info: say(n, playable=info), tuple(fix), keep)
             say(n, done=r)

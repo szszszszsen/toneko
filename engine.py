@@ -34,6 +34,10 @@ def said(e):
     return getattr(e, "strerror", None) or getattr(e, "Message", None) or str(e) or type(e).__name__
 
 
+class NoDevice(Exception):
+    """소리 장치를 쓸 수 없다. 파일의 문제와 달리 다른 곡으로 넘어가도 소용없다"""
+
+
 def devices():
     """[(설정 값, 이름)]. ASIO 채널 이름은 드라이버를 띄워 봐야 알 수 있어, 이 함수는 분석 프로세스에서 부른다"""
     T, out = native(), []
@@ -49,6 +53,12 @@ def devices():
             a, b = names[k], names[k + 1]
             out.append((f"asio:{k}:{d}", f"ASIO: {d}, {a if a == b else a + ' / ' + b}"))
     return out
+
+
+def load(path, **how):
+    """음원 파일을 연다. 태그가 UTF-8이 아니라고 (옛 한글 태그) 못 여는 일이 없게 한다"""
+    import av
+    return av.open(str(path), **{"metadata_errors": "replace", **how})
 
 
 def frames(box, stream):
@@ -74,7 +84,7 @@ class Source:
 
     def __init__(self, path, pos=0.0):
         import av
-        self.path, self.box = str(path), av.open(str(path))
+        self.path, self.box = str(path), load(path)
         if not self.box.streams.audio:
             raise ValueError("This file has no audio.")
         self.stream = self.box.streams.audio[0]
@@ -106,7 +116,7 @@ class Source:
             self.held, self.skip = [f], self.skip - at
         except (av.FFmpegError, StopIteration, ValueError):  # 처음부터 풀면서 버린다
             self.box.close()
-            self.box = av.open(self.path)
+            self.box = load(self.path)
             self.stream = self.box.streams.audio[0]
             self.frames, self.held = frames(self.box, self.stream), []
 
@@ -158,7 +168,7 @@ class Engine:
         self.track = None      # 지금 들리는 것
         self.playing = self.ended = self.broken = False
         self.live = False      # 소리가 실제로 들리고 있는지. 장치에 넘긴 뒤 들릴 때까지 조금 걸린다
-        self.seq, self.error, self.note = 0, None, None
+        self.seq, self.error, self.note, self.unreadable = 0, None, None, False
         self.command = [0, ""]  # 키보드의 미디어 키. 다음 곡이 무엇인지는 화면이 안다
         self.out, self.out_key = None, None
         self.reset()
@@ -191,9 +201,10 @@ class Engine:
             self.cv.notify_all()
         self.on_change()
 
-    def fail(self, message):
+    def fail(self, message, unreadable=False):
+        """unreadable: 파일이 없거나 깨졌다. 화면이 다른 곡으로 넘어간다"""
         with self.cv:
-            self.playing, self.error, self.broken = False, message, True
+            self.playing, self.error, self.broken, self.unreadable = False, message, True, unreadable
             if self.track:
                 self.track.pos = self.where()[1]
             self.reset()
@@ -219,7 +230,7 @@ class Engine:
             if self.out:
                 self.out.Flush()
             self.reset()
-            self.track, self.playing, self.eof = track, playing, False
+            self.track, self.playing, self.eof, self.error = track, playing, False, None
             self.tracks[track.key] = track
             self.turn += 1
             self.request = track
@@ -334,7 +345,7 @@ class Engine:
             t, pos = self.where()
             if not t:
                 return dict(seq=self.seq, key=0, command=self.command)
-            return dict(seq=self.seq, key=t.key, id=t.id, pos=round(pos, 4), playing=self.playing, live=self.live, ended=self.ended, auto=t.auto, error=self.error, note=self.note, command=self.command)
+            return dict(seq=self.seq, key=t.key, id=t.id, pos=round(pos, 4), playing=self.playing, live=self.live, ended=self.ended, auto=t.auto, error=self.error, unreadable=bool(self.error) and self.unreadable, note=self.note, command=self.command)
 
     def wait(self, seq, seconds):
         with self.cv:
@@ -394,7 +405,7 @@ class Engine:
         return box[0][0]
 
     def feed(self):
-        flow, mine = None, -1
+        flow, mine, got = None, -1, False
         while True:
             with self.cv:
                 self.cv.wait_for(lambda: self.turn != mine or flow and self.ahead < AHEAD)
@@ -403,7 +414,7 @@ class Engine:
             if fresh:
                 if flow:
                     flow.close()
-                flow = self.decode(request, mine) if request else None
+                flow, got = self.decode(request, mine) if request else None, False
                 if not flow:
                     continue
             try:
@@ -412,7 +423,12 @@ class Engine:
                 with self.cv:
                     if self.turn == mine:
                         flow = None
-                        self.fail(said(e))
+                        if got and not isinstance(e, NoDevice):  # 도중에 더 읽을 수 없게 됐다. 읽어 둔 데까지 틀고 곡이 끝난 것처럼 넘어간다
+                            print("decode:", said(e), file=sys.stderr)
+                            self.eof, self.request = True, None
+                            self.cv.notify_all()
+                        else:
+                            self.fail(said(e), not isinstance(e, NoDevice))
                 continue
             with self.cv:
                 if self.turn != mine:
@@ -420,7 +436,7 @@ class Engine:
                 if block is None:
                     flow, self.eof, self.request = None, True, None
                 else:
-                    track, at, a, rate = block
+                    got, (track, at, a, rate) = True, block
                     self.blocks.append(block)
                     self.ahead += len(a) / rate
                     track.tape.append((at, a))
@@ -463,7 +479,10 @@ class Engine:
                     self.tracks[track.key] = track
             else:
                 src = Source(track.path, track.pos)
-            track.rate = self.ask(lambda: self.pick(src.rate))
+            try:
+                track.rate = self.ask(lambda: self.pick(src.rate))
+            except Exception as e:
+                raise NoDevice(said(e))
             if was != (src.rate, track.rate):
                 if stream:
                     yield from split(stream.resample_chunk(np.empty((0, 2), np.float32), last=True))
@@ -552,7 +571,7 @@ class Engine:
         """장치가 바뀌었거나 사라졌을 때, 들리던 자리부터 다시"""
         with self.cv:
             track, at = self.where()
-            if track:
+            if track and not self.broken:  # 틀 수 없던 곡은 재생을 누를 때 다시 열어 본다
                 was = self.following
                 self.start(Track(track.id, track.path, at if pos is None else pos), self.playing)
                 self.following = was

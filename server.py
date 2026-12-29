@@ -30,7 +30,7 @@ import engine
 import rack
 import store
 import worker
-from data_version import DATA_VERSION, KICKS
+from data_version import DATA_VERSION, KICKS, TURNS
 
 # exe로 묶이면 화면 파일은 내부 폴더에, 분석한 곡은 exe 옆 library 폴더에 둔다
 HOME = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
@@ -67,6 +67,8 @@ closing = False  # 창이 닫히는 중
 player = None    # 재생 엔진 (engine.py)
 analyze_pool = ThreadPoolExecutor(2)  # 지금 고른 곡이 다음 곡 미리 분석에 막히지 않게 둘
 scan_pool = ThreadPoolExecutor(1)
+turn_pool = ThreadPoolExecutor(1)  # 전에 분석한 곡의 변속 확인
+turning = set()
 
 
 def touch():
@@ -85,7 +87,7 @@ def write(f, text):
             h.write(text)
             h.flush()
             os.fsync(h.fileno())
-        tmp.replace(f)
+        store.place(tmp, f)
 
 
 # ---------- 재생목록 ----------
@@ -112,26 +114,39 @@ def get_list(lid):
     return next((l for l in lists if l["id"] == lid), lists[0])
 
 
+def read_playlist(f):
+    data = json.loads(f.read_text(encoding="utf-8"))
+    if isinstance(data, list):  # 재생목록이 하나뿐이던 버전
+        data = dict(songs=data, lists=[])
+    if not isinstance(data, dict) or not isinstance(data.get("songs"), list) or not isinstance(data.get("lists"), list):
+        raise ValueError("Damaged playlist file")
+    return data
+
+
 def load_playlist():
-    f, spare = LIB / "playlist.json", LIB / "playlist.bak"
+    f, spare, lost = LIB / "playlist.json", LIB / "playlist.bak", False
     if f.exists():
         try:
-            data = json.loads(f.read_text(encoding="utf-8"))
+            data = read_playlist(f)
             shutil.copyfile(f, spare)
-        except ValueError:  # 파일이 깨졌다. 지난번에 켰을 때의 목록으로 되돌린다
+        except ValueError:  # 파일이 깨졌다. 지난번에 켰을 때의 목록으로 되돌린다. 깨진 것도 남겨 둔다
             traceback.print_exc()
-            data = json.loads(spare.read_text(encoding="utf-8")) if spare.exists() else dict(songs=[], lists=[])
-        if isinstance(data, list):  # 재생목록이 하나뿐이던 버전
-            data = dict(songs=data, lists=[])
+            shutil.copyfile(f, LIB / "playlist.broken")
+            try:
+                data = read_playlist(spare)
+            except (OSError, ValueError):
+                data, lost = dict(songs=[], lists=[]), True
     else:  # 첫 버전: 곡마다 meta.json
         items = [dict(json.loads(m.read_text(encoding="utf-8")), id=m.parent.name) for m in LIB.glob("*/meta.json")]
         data = dict(songs=sorted(items, key=lambda s: s.get("added", 0)), lists=[])
     entries.update((s["id"], s) for s in data["songs"])
     lists[:] = data["lists"]
+    for l in lists:
+        l["ids"] = [i for i in l["ids"] if i in entries]
     if not lists:
         new_list("Default", entries)
     for d in LIB.glob("*"):  # 지난번에 목록에서 뺀 곡의 분석 결과 정리
-        if d.is_dir() and ID.match(d.name) and d.name not in entries:
+        if d.is_dir() and ID.match(d.name) and d.name not in entries and not lost:
             shutil.rmtree(d, ignore_errors=True)
     for f in LIB.glob("*/audio.wav"):  # 이제 쓰지 않는 임시 재생 파일. 원본이 없어진 곡은 이것으로만 들을 수 있어 남긴다
         if Path(entries.get(f.parent.name, {}).get("path") or "-").is_file():
@@ -144,14 +159,14 @@ def load_playlist():
 def load_fixes():
     try:
         fixes.update(json.loads((LIB / "beats.json").read_text(encoding="utf-8")))
-    except (OSError, ValueError):
+    except (OSError, ValueError, TypeError):
         pass
 
 
 def load_settings():
     try:
         settings.update(json.loads((HOME / "settings.json").read_text(encoding="utf-8")))
-    except (OSError, ValueError):
+    except (OSError, ValueError, TypeError):
         pass
 
 
@@ -383,7 +398,7 @@ def drop_others(sid):
     for i, j in jobs.items():
         if i != sid and not j.get("error") and j["pct"] < 55:
             j.update(stop=True, again=False)
-    worker.stop(lambda do, song: song not in (None, sid) and (do in ("kicks", "levels") or do == "analyze" and jobs.get(song, {}).get("stop")))
+    worker.stop(lambda do, song: song not in (None, sid) and (do in ("kicks", "levels", "turns") or do == "analyze" and jobs.get(song, {}).get("stop")))
 
 
 def prepare(sid, start, background):
@@ -409,6 +424,7 @@ def prepare(sid, start, background):
                 s.update(lufs=m["i"], peak=m["peak"])
             if start:
                 heard(d)
+                look_again(sid)
             return dict(ready=True, dur=s["dur"], lufs=s["lufs"], peak=s["peak"])
         if not start:
             return dict(cancelled=True)
@@ -416,6 +432,31 @@ def prepare(sid, start, background):
         touch()
         analyze_pool.submit(run_job, sid)
         return job
+
+
+def look_again(sid):
+    """변속을 따라가기 전에 분석한 곡이면 뒤에서 변속만 다시 본다. 바뀐 결과는 다음에 틀 때 보인다. 손으로 고친 박자는, 변속을 따라간 결과를 고친 것일 때만 그 보정을 그대로 얹어 다시 본다"""
+    d, src = LIB / sid, entries[sid].get("path") or "-"
+    try:
+        m = re.search(rb'"turns":(\d+)', store.head(d, 80))
+    except (OSError, zlib.error):
+        return
+    if m and int(m[1]) >= TURNS or sid in fixes and not (m and int(m[1])) or sid in turning or not Path(src).is_file():
+        return
+    turning.add(sid)
+
+    def run():
+        try:
+            if sid in (latest, player.following):  # 기다리는 사이 지나친 곡은 다음에 본다
+                if worker.ask("turns", song=sid, bg=True, src=src, to=str(d), title=entries[sid]["title"]) and mark(sid):
+                    save(False)
+        except worker.Stopped:
+            pass
+        except Exception:
+            traceback.print_exc()
+        finally:
+            turning.discard(sid)
+    turn_pool.submit(run)
 
 
 def wait_for(sid, want):
@@ -459,7 +500,8 @@ def run_job(sid):
         if not is_current(d):
             worker.ask("analyze", on, song=sid, bg=job["bg"], src=str(src), to=str(d), title=s["title"], fix=fixes.get(sid, (0, 0)), keep=keep)
         new = mark(sid)
-        jobs.pop(sid, None)
+        with lock:  # 화면에 보낼 상태를 만드는 중일 수 있다
+            jobs.pop(sid, None)
         touch()  # 저장이 끝나길 기다리지 않고 화면을 먼저 채운다
         if new:
             save(False)
@@ -504,7 +546,8 @@ def cover_file(sid):
             if art or picture or not f.exists():
                 try:
                     f.parent.mkdir(parents=True, exist_ok=True)
-                    worker.ask("cover", src=str(src), art=art, to=str(f.with_name("cover.jpg")))
+                    import cover  # av는 곡을 처음 틀 때 부른다
+                    cover.make(str(src), art, f.with_name("cover.jpg"))
                     share_cover(f.parent)
                 except Exception:
                     traceback.print_exc()
@@ -667,7 +710,7 @@ class Handler(SimpleHTTPRequestHandler):
             pass
 
     def reply(self, obj, code=200):
-        body = json.dumps(obj, ensure_ascii=False).encode()
+        body = obj if isinstance(obj, bytes) else json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -701,7 +744,8 @@ class Handler(SimpleHTTPRequestHandler):
                     out.update(lists=lists, songs=[s for i, s in entries.items() if i in used])
                 elif query.get("marks", [str(marks)])[0] != str(marks):
                     out.update(tags={i: [s["key"], s["bpm"]] for i, s in entries.items() if "key" in s})
-                return self.reply(out)
+                out = json.dumps(out, ensure_ascii=False).encode()
+            return self.reply(out)  # 보내는 동안에는 잠그지 않는다
         if path == "/api/player":  # 재생 상태. 바뀌거나, 재생 중이면 1초가 지나면 답한다
             return self.reply(player.wait(int(parse_qs(url.query).get("seq", ["-1"])[0]), 1))
         if path == "/api/wave":  # 미터가 쓸 소리. 앞 8바이트는 샘플레이트와 첫 표본의 번호
@@ -844,6 +888,8 @@ class Handler(SimpleHTTPRequestHandler):
         elif path == "/api/lists":
             with lock:
                 target, op = get_list(body.get("list")), body.get("op")
+                if op != "new" and target["id"] != body.get("list"):  # 이미 지운 목록. 다른 목록을 대신 지우거나 고치지 않는다
+                    return self.reply(dict(list=target["id"]))
                 if op == "new":
                     target = new_list(body.get("name"), [i for i in body.get("ids", []) if i in entries])
                 elif op == "rename" and body.get("name", "").strip():

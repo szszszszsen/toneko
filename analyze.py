@@ -9,7 +9,7 @@ import struct
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from fractions import Fraction
+from itertools import chain
 from pathlib import Path
 
 import av
@@ -18,12 +18,11 @@ import soxr
 
 import beats as beat_finder
 import store
-from engine import frames
-from data_version import DATA_VERSION
+from engine import frames, load
+from data_version import DATA_VERSION, TURNS
 
 SR = 44100
 HOP = 1024
-COVER = 640  # 커버 그림의 한 변
 
 
 class Stopped(Exception):
@@ -48,17 +47,37 @@ def team(n):
     return ThreadPoolExecutor(n, initializer=listen, initargs=(getattr(here, "asked", None),))
 
 
+def gather(pieces):
+    """[채널, 표본] 조각들을 이어 하나로. 옮긴 조각은 바로 놓아주어 곡 전체를 두 벌 들고 있지 않는다"""
+    blocks, some = [], []
+    for p in pieces:
+        some.append(p)
+        if len(some) == 500:
+            blocks.append(np.concatenate(some, axis=1))
+            some = []
+    if some or not blocks:
+        blocks.append(np.concatenate(some, axis=1))
+    y, at = np.empty((len(blocks[0]), sum(b.shape[1] for b in blocks)), dtype=blocks[0].dtype), 0
+    for i, b in enumerate(blocks):
+        y[:, at:at + b.shape[1]] = b
+        at += b.shape[1]
+        blocks[i] = b = None
+    return y
+
+
 def decode(path):
-    with av.open(str(path)) as c:
+    with load(path) as c:
         if not c.streams.audio:
             raise ValueError("This file has no audio.")
         rs = av.AudioResampler(format="fltp", layout="stereo", rate=SR)
-        out = []
-        for frame in frames(c, c.streams.audio[0]):
-            check()
-            out += [f.to_ndarray() for f in rs.resample(frame)]
-        out += [f.to_ndarray() for f in rs.resample(None)]
-    y = np.concatenate(out, axis=1).astype(np.float32)
+
+        def pieces():
+            for frame in frames(c, c.streams.audio[0]):
+                check()
+                yield from (f.to_ndarray() for f in rs.resample(frame))
+            yield from (f.to_ndarray() for f in rs.resample(None))
+
+        y = gather(pieces())
     if y.shape[1] < SR * 5:
         raise ValueError("Audio shorter than 5 seconds can't be analyzed.")
     return y
@@ -69,12 +88,18 @@ def levels(path):
     """0.02초마다의 [true peak, 평균 제곱] (float32, 1.0 = 0dB). 원본 샘플레이트 그대로, 자르지 않은 신호를 잰다.
     true peak은 foobar2000의 foo_vis_s1_loudness와 같은 계산: 4배로 촘촘히 이어(Blackman 창 sinc, 위상당 12탭) 좌우 가운데 큰 값
     평균 제곱은 foo_vis_s1_lhistory의 RMS max에 쓴다: 좌우 평균, 필터 없음. 다 차지 않은 마지막 칸은 NaN"""
-    with av.open(str(path)) as c:
-        rs = av.AudioResampler(format="fltp")
-        parts = [f for frame in frames(c, c.streams.audio[0]) for f in rs.resample(frame)] + rs.resample(None)
-    sr = parts[0].sample_rate
-    y = np.concatenate([f.to_ndarray()[:2] for f in parts], axis=1)
-    del parts
+    with load(path) as c:
+        rs, rates = av.AudioResampler(format="fltp"), []
+
+        def pieces():
+            for frame in chain(frames(c, c.streams.audio[0]), [None]):
+                check()
+                for f in rs.resample(frame):
+                    rates.append(f.sample_rate)
+                    yield f.to_ndarray()[:2]
+
+        y = gather(pieces())
+    sr = rates[0]
     n = np.arange(48)
     h = np.sinc((n - 23.5) / 4) * (0.42 - 0.5 * np.cos(2 * np.pi * n / 47) + 0.08 * np.cos(4 * np.pi * n / 47))
     size = y.shape[1]
@@ -104,8 +129,14 @@ def levels(path):
 
 # ---------- 파일 정보 ----------
 def fix_text(v):
-    """옛 한글 태그(CP949)가 깨져 읽힌 경우 되돌린다."""
-    v = (v or "").replace("\0", " ").strip()
+    """v: 태그의 바이트를 latin-1로 읽은 것. UTF-8이 아니면 옛 한글 태그(CP949)로 보고, CP949가 UTF-8로 한 번 더 바뀌어 있어도 되돌린다."""
+    raw = (v or "").replace("\0", " ").strip().encode("latin-1", "replace")
+    for enc in ("utf-8", "cp949", "latin-1"):
+        try:
+            v = raw.decode(enc)
+            break
+        except UnicodeError:
+            continue
     try:
         k = v.encode("latin-1").decode("cp949")
         return k if re.search("[가-힣]", k) else v
@@ -125,6 +156,7 @@ def mp3_header(path):
     i = max(d.find(b"Xing"), d.find(b"Info"))
     if i < 0:
         return "", ""
+    d += b"\0" * 128  # 정보가 읽은 부분의 끝에 걸렸다
     flags = struct.unpack(">I", d[i + 4:i + 8])[0]
     at = i + 8 + 4 * (flags & 1) + 4 * (flags >> 1 & 1) + 100 * (flags >> 2 & 1)
     quality = None
@@ -145,7 +177,7 @@ def mp3_header(path):
 def probe(path, name):
     """재생목록과 METADATA 패널에 쓰는 파일 정보. 태그가 없으면 빈 문자열."""
     path, ext = Path(path), Path(name).suffix.lower().lstrip(".")
-    with av.open(str(path), metadata_errors="replace") as c:
+    with load(path, metadata_encoding="latin-1") as c:
         if not c.streams.audio:
             raise ValueError("This file has no audio.")
         st = c.streams.audio[0]
@@ -173,34 +205,6 @@ def probe(path, name):
     return dict(title=tags.get("title") or Path(name).stem, artist=tags.get("artist", ""), album=tags.get("album", ""),
                 albumArtist=tags.get("album_artist", ""), track=tags.get("track", "") or tags.get("tracknumber", ""), disc=tags.get("disc", ""), ext=ext, codec=codec,
                 profile=profile, lossless=lossless, tool=tool, **info)
-
-
-def cover(path, art, to):
-    """곡 안에 든 그림(없으면 같은 폴더의 그림 art)을 가운데 정사각형 jpg로 줄여 to에 쓴다. 그림이 없으면 빈 파일"""
-    image, data = None, b""
-    for p in filter(None, (path, art)):
-        try:
-            with av.open(str(p)) as c:
-                image = next(c.decode(c.streams.video[0])).to_ndarray(format="rgb24") if c.streams.video else None
-        except (av.FFmpegError, OSError, StopIteration):  # 그림이 깨졌다
-            image = None
-        if image is not None:
-            break
-    if image is not None:
-        h, w = image.shape[:2]
-        n = min(h, w)
-        y, x = (h - n) // 2, (w - n) // 2
-        size = min(n, COVER) // 2 * 2
-        f = av.VideoFrame.from_ndarray(np.ascontiguousarray(image[y:y + n, x:x + n]), format="rgb24")
-        f = f.reformat(size, size, "yuvj444p", interpolation="AREA", dst_colorspace="ITU601")
-        enc = av.CodecContext.create("mjpeg", "w")
-        enc.width = enc.height = size
-        enc.pix_fmt, enc.time_base = "yuvj444p", Fraction(1, 25)
-        enc.options = dict(qmin="3", qmax="3")
-        data = b"".join(bytes(p) for p in enc.encode(f) + enc.encode(None))
-    tmp = Path(to).with_suffix(".cover")
-    tmp.write_bytes(data)
-    tmp.replace(to)
 
 
 # ---------- 스펙트로그램 ----------
@@ -401,8 +405,33 @@ def detect_keys(chroma):
     return runs
 
 
+def half(mono):
+    """박자를 찾을 때 쓰는 22050Hz"""
+    x, size = soxr.resample(mono, SR, 22050, quality="soxr_hq"), -(-len(mono) // 2)
+    return np.pad(x[:size], (0, max(0, size - len(x))))
+
+
+def recheck(src, out, title):
+    """변속을 따라가기 전에 분석한 곡에서 변속만 다시 본다. 뚜렷한 변속을 새로 찾았을 때만 고치고 True"""
+    out = Path(out)
+    beats, constant, bpm, turned = beat_finder.track(half(decode(src).mean(axis=0)))
+    check()
+    old = json.loads(store.read(out, "data"))
+    same = lambda k: abs(old["auto"]["bpm"] * k / bpm - 1) < (0.0001 if k == 1 else 0.005)   # 2/3: 셋잇단 곡을 1.5배로 세었던 것
+    if "auto" in old and (same(1) or turned and same(2 / 3)) and (turned or old.get("turns") and not old["constant"]):  # 전에 찾았던 변속이 아니었던 것으로 밝혀지면 그것도 되돌린다
+        new = np.round(beat_finder.refit(beats, old["dur"], (0, 0)), 4).tolist()
+        fix = old.get("fix") or [0, 0]
+        same_start = new[:32] == old["auto"]["beats"][:32]   # 보정은 박 번호로 적혀 있어, 앞부분이 같아야 그대로 얹을 수 있다
+        if new != old["auto"]["beats"] and (fix == [0, 0] or same_start):
+            analyze(src, out, title, keep=True, auto=(beats, constant and not turned, bpm), fix=fix)
+            return True
+    head = {k: old.pop(k) for k in ("version", "fix") if k in old}
+    store.write(out, "data", json.dumps({**head, "turns": TURNS, **{k: v for k, v in old.items() if k != "turns"}}, ensure_ascii=False, separators=(",", ":")).encode())
+    return False
+
+
 # ---------- 킥 ----------
-def analyze(src, out, title, progress=lambda pct, msg: None, playable=lambda **info: None, fix=(0, 0), keep=False):
+def analyze(src, out, title, progress=lambda pct, msg: None, playable=lambda **info: None, fix=(0, 0), keep=False, auto=None):
     """fix: 사용자의 박자 보정 (beats.refit). keep: 같은 버전의 결과가 있으니 스펙트로그램은 다시 만들지 않는다"""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -424,14 +453,14 @@ def analyze(src, out, title, progress=lambda pct, msg: None, playable=lambda **i
     wavebars = 255 * wavebars / (wavebars.max() + 1e-9)
 
     progress(22, "Finding beats")
-    mono22 = soxr.resample(mono, SR, 22050, quality="soxr_hq")
-    size = -(-len(mono) // 2)
-    mono22 = np.pad(mono22[:size], (0, max(0, size - len(mono22))))
+    mono22 = half(mono)
     old = json.loads(store.read(out, "data")) if keep else {}
-    if "auto" in old:  # 박자 보정만 바뀐 경우
+    if auto:  # 변속을 새로 찾은 경우
+        base, constant, bpm = auto
+    elif "auto" in old:  # 박자 보정만 바뀐 경우
         base, constant, bpm = old["auto"]["beats"], old["constant"], old["auto"]["bpm"]
     else:
-        base, constant, bpm = beat_finder.track(mono22)  # 0초 이전의 마디 첫 박부터
+        base, constant, bpm, _ = beat_finder.track(mono22)  # 0초 이전의 마디 첫 박부터
     base = np.round(beat_finder.refit(base, dur, (0, 0)), 4)
     beats = beat_finder.refit(base, dur, fix)
 
@@ -478,7 +507,7 @@ def analyze(src, out, title, progress=lambda pct, msg: None, playable=lambda **i
     highs = cells[:, 9:].sum(axis=(0, 1)) / amp
 
     data = dict(
-        version=DATA_VERSION, fix=[float(fix[0]), int(fix[1])], title=title, dur=round(dur, 3), bpm=round(bpm * 2.0 ** fix[1], 2), constant=constant,
+        version=DATA_VERSION, fix=[float(fix[0]), int(fix[1])], turns=old.get("turns", 0) if "auto" in old and not auto else TURNS, title=title, dur=round(dur, 3), bpm=round(bpm * 2.0 ** fix[1], 2), constant=constant,
         auto=dict(beats=base.tolist(), bpm=round(bpm, 3)),
         beats=np.round(beats, 4).tolist(), lufs=dict(m=lufs_m, s=lufs_s, i=lufs_i, peak=peak), wave=b64(wavebars),
         keys=key_runs,

@@ -169,6 +169,11 @@ def fit_part(snd, a, z, opening, near_bpm=None):
     bpm = fit_bpm(env)
     if near_bpm:  # 뒤 구간은 앞 구간과 가까운 쪽으로 센다 (219 대신 109.5)
         bpm = min((bpm, bpm / 2), key=lambda b: abs(np.log(b / near_bpm)))
+    return bpm, place(snd, a, z, bpm, opening)
+
+
+def place(snd, a, z, bpm, opening, every=False):
+    """템포를 아는 구간의 마디 첫 박 시각. every: 16칸의 시각과 점수"""
     step = 15 / bpm
     e = snd.fine[int(a * FPS2):int(z * FPS2)]
     t = int(a * FPS2) / FPS2 + np.arange(len(e)) / FPS2
@@ -185,7 +190,7 @@ def fit_part(snd, a, z, opening, near_bpm=None):
         score = score + 4 * np.exp(-(near(0) / 0.01) ** 2) + 1.5 * np.exp(-(near(snd.first) / 0.015) ** 2) + np.exp(-(near(snd.first) / 0.035) ** 2)
         if z == snd.dur:  # 작업 프로그램에서 마디에 맞춰 잘라 낸 파일은 끝도 마디 경계다
             score = score + 4 * np.exp(-(near(z) / 0.008) ** 2)
-    return bpm, float(slot[int(np.argmax(score))])
+    return (slot, score) if every else float(slot[int(np.argmax(score))])
 
 
 def steadiness(snd, parts):
@@ -242,11 +247,15 @@ def find_parts(snd):
 
 
 def track(x):
-    """x: 22050Hz 모노. (마디 첫 박에서 시작하는 박 시각들, 템포가 고정인지, 대표 BPM)"""
+    """x: 22050Hz 모노. (마디 첫 박에서 시작하는 박 시각들, 템포가 고정인지, 대표 BPM, turns.py가 고쳤는지)"""
     snd = Sound(x)
     parts = find_parts(snd)
     steady = steadiness(snd, parts)
     main = max(parts, key=lambda p: p[1] - p[0])[2]
+    from turns import follow, triplets  # turns.py도 이 파일을 쓴다
+    if len(parts) == 1 and triplets(snd, main):
+        beats, bpm = lay_triplets(x, snd, main * 2 / 3)
+        return beats, False, bpm, True
     # 연주처럼 템포가 조금씩 흔들리는지 본다. 정수 BPM에 딱 맞으면 기계 박자일 가능성이 높다
     if steady < (0.5 if main == round(main) else 0.66) and snd.dur > 24:
         real, flat = straighten(x, snd, main)
@@ -254,12 +263,10 @@ def track(x):
         part = (0, snd2.dur, *fit_part(snd2, 0, snd2.dur, True))
         if steadiness(snd2, [part]) > steady + 0.12:
             beats = lay_beats([part])
-            t = np.arange(len(real)) / SR
-            out = np.interp(beats, t, real)
-            for m, a, r in ((beats < 0, 0, real[0]), (beats > t[-1], t[-1], real[-1])):
-                out[m] = r + beats[m] - a
-            return out, False, part[2]
-    return lay_beats(parts), len(parts) == 1, main
+            return bend(beats, real), False, part[2], False
+    beats = lay_beats(parts)
+    turned = follow(snd, parts, beats)  # 구간 몇 개로 다 말할 수 없는 변속. 없으면 위의 결과 그대로다
+    return (turned[0], False, main, True) if turned else (beats, len(parts) == 1, main, False)
 
 
 def lay_beats(parts):
@@ -270,16 +277,45 @@ def lay_beats(parts):
             t0 -= np.ceil(max(t0, 0) / (4 * beat) - 1e-3) * 4 * beat  # 0초 이전의 마디 첫 박부터
             beats = np.arange(t0, z + 1e-6, beat)
             continue
-        t0 -= round((t0 - a) / (4 * beat)) * 4 * beat  # 경계에서 가장 가까운 새 템포의 마디 첫 박
-        old = 60 / parts[i - 1][2]
-        beats = beats[beats < t0 - old / 2]
-        keep = max((len(beats) - 1) // 4 * 4 - 4, 0)  # 이음매의 한두 마디만 살짝 늘이거나 줄인다
-        n = max(round((t0 - beats[keep]) / old / 4), 1) * 4
-        beats = np.concatenate([beats[:keep], np.linspace(beats[keep], t0, n, endpoint=False), np.arange(t0, z + 1e-6, beat)])
+        beats = join(beats, parts[i - 1][2], a, z, bpm, t0)
     return beats
 
 
-def straighten(x, snd, bpm):
+def join(beats, last, a, z, bpm, t0):
+    """last BPM으로 놓은 beats에 a초부터 새 템포를 잇는다"""
+    beat = 60 / bpm
+    t0 -= round((t0 - a) / (4 * beat)) * 4 * beat  # 경계에서 가장 가까운 새 템포의 마디 첫 박
+    old = 60 / last
+    beats = beats[beats < t0 - old / 2]
+    keep = max((len(beats) - 1) // 4 * 4 - 4, 0)  # 이음매의 한두 마디만 살짝 늘이거나 줄인다
+    n = max(round((t0 - beats[keep]) / old / 4), 1) * 4
+    return np.concatenate([beats[:keep], np.linspace(beats[keep], t0, n, endpoint=False), np.arange(t0, z + 1e-6, beat)])
+
+
+def lay_triplets(x, snd, bpm):
+    """셋잇단 곡의 박 시각들과 BPM. 흔들리는 연주일 수 있어 일정하게 편 음원에서 박을 놓고 원래 시각으로 되돌린다"""
+    from turns import strike
+    real, flat = straighten(x, snd, bpm, (1, 3, 6), 3)
+    even = Sound(flat)
+    f = np.arange(bpm * 0.995, bpm * 1.005, 0.005)
+    bpm = float(f[np.argmax(pulse(detrend(even.env, FPS), FPS, f, (1, 3, 6)))])
+    beat = 60 / bpm
+    t0 = strike(even, 2, even.dur - 8, bpm)[1] % beat
+    score = bar_scores(even, t0, beat / 4, even.dur)
+    t0 += (0 if score is None else int(np.argmax(score[::4]))) * beat
+    return bend(lay_beats([(0, even.dur, bpm, t0)]), real), bpm
+
+
+def bend(beats, real):
+    """편 음원에서의 박을 원래 음원의 시각으로"""
+    t = np.arange(len(real)) / SR
+    out = np.interp(beats, t, real)
+    for m, a, r in ((beats < 0, 0, real[0]), (beats > t[-1], t[-1], real[-1])):
+        out[m] = r + beats[m] - a
+    return out
+
+
+def straighten(x, snd, bpm, ks=(1, 2, 4), unit=2):
     """흔들리는 템포를 일정하게 편 음원. (편 음원의 각 샘플이 원래 몇 초였는지, 편 음원)"""
     e, n, win = snd.fine, len(snd.fine), int(8 * FPS2)
     t = np.arange(n) / FPS2
@@ -289,7 +325,7 @@ def straighten(x, snd, bpm):
     pad = np.pad(e, win // 2)
     cuts = np.array([pad[int(m * FPS2):int(m * FPS2) + win] for m in mids]) * hann
     tt = np.arange(win) / FPS2
-    score = sum(np.abs(cuts @ np.exp(-2j * np.pi * k * bpm / 60 * np.outer(tt, rates))) for k in (1, 2, 4)) / (cuts.sum(axis=1, keepdims=True) + 1e-9)
+    score = sum(np.abs(cuts @ np.exp(-2j * np.pi * k * bpm / 60 * np.outer(tt, rates))) for k in ks) / (cuts.sum(axis=1, keepdims=True) + 1e-9)
     # 이웃한 1초 사이에는 템포가 조금만 바뀐다고 보고 가장 그럴듯한 곡선을 고른다
     move = 0.12 * np.abs(np.arange(65)[:, None] - np.arange(65))
     d, back = score[0], []
@@ -302,12 +338,12 @@ def straighten(x, snd, bpm):
         path.append(int(b[path[-1]]))
     rate = np.convolve(np.pad(rates[path[::-1]], 2, "edge"), np.ones(5) / 5, "valid")
     flat = np.concatenate([[0], np.cumsum(np.interp(t, mids, rate))[:-1]]) / FPS2
-    # 남은 어긋남은 8분음표 위치를 이어서 따라가며 없앤다
+    # 남은 어긋남은 8분음표(셋잇단 곡은 셋잇단음표) 위치를 이어서 따라가며 없앤다
     for _ in range(2):
-        ph = np.exp(-2j * np.pi * 2 * bpm / 60 * np.pad(flat, win // 2, "edge"))
+        ph = np.exp(-2j * np.pi * unit * bpm / 60 * np.pad(flat, win // 2, "edge"))
         c = np.array([(cuts[i] * ph[int(m * FPS2):int(m * FPS2) + win]).sum() for i, m in enumerate(mids)])
         c = np.convolve(np.pad(c, 4, "edge"), np.hanning(11)[1:-1], "valid")
-        flat = np.maximum.accumulate(flat + np.interp(t, mids, np.unwrap(np.angle(c)) / (2 * np.pi * 2 * bpm / 60)))
+        flat = np.maximum.accumulate(flat + np.interp(t, mids, np.unwrap(np.angle(c)) / (2 * np.pi * unit * bpm / 60)))
     flat -= flat[0]
     grid = np.arange(int(flat[-1] * SR)) / SR
     real = np.interp(grid, flat, t)
