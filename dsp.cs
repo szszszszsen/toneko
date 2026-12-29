@@ -49,6 +49,7 @@ public static class Eq {
 unsafe class Dsp {
     const int OFF = 0, LIMITER = 1, CLIPPER = 2, BLOCK = 4;  // BLOCK: 값이 바뀌는 동안 이 프레임 수마다 필터를 고친다
     const int HALF = 16;             // 클리퍼의 필터가 앞뒤로 보는 표본 수
+    const double SHARP = 2, TOP = 0.9943; // 리미터: 사이 값을 구하는 필터의 모양, 넘지 않게 할 값(-0.05 dB. 재는 방식마다 조금씩 다른 만큼 남긴다)
     const double KNEE = 100.0 / 128; // 여기까지는 그대로 두고, 넘는 만큼 0dB를 향해 점점 눌러 둥글린다
     readonly int rate, ahead, mask;
     public bool On; public int Ahead { get { return ahead; } }
@@ -63,31 +64,32 @@ unsafe class Dsp {
     static readonly double[] FEED = { 0, 0.45, 0.7 }; double feed, wide = 1, feedTo, wideTo = 1, feedStep, wideStep, low; int turning; readonly double pole; bool side;
     // 피크 처리. 바꿀 때는 세 가지를 섞어 넘어간다
     int mode; readonly double[] mix = { 1, 0, 0 }; int warm; readonly double turn;
-    // 리미터: 앞으로 올 가장 큰 값을 미리 보고, 그에 맞춰 부드럽게 줄인다
-    readonly int box; readonly double release; readonly double[] cut, box1, box2, peak; readonly long[] when; double sum1, sum2, held; int some1, some2, head, tail; long tick;
-    // 클리퍼: 표본 사이까지 촘촘히 보고 깎는다. 깎인 만큼만 걸러서 빼므로 깎이지 않는 소리는 그대로다
-    readonly int over; readonly double[] up, down; readonly float[] shaved; long last = long.MinValue / 2;
+    // 리미터: 앞으로 올 가장 큰 값(표본 사이에서 솟는 true peak까지)을 미리 보고, 그에 맞춰 부드럽게 줄인다
+    readonly int box; readonly double release; readonly double[] cut, box1, box2, peak; readonly long[] when; double sum1, sum2, held; int some1, some2, head, tail; long tick; double l1, l2, r1, r2;  // 바로 앞의 사이 값 두 개씩
+    // 표본 사이의 값. up은 클리퍼, look은 높은 음역까지 놓치지 않게 덜 둥글린 것으로 리미터가 쓴다. 클리퍼: 표본 사이까지 촘촘히 보고 깎는다. 깎인 만큼만 걸러서 빼므로 깎이지 않는 소리는 그대로다
+    readonly int over; readonly double[] up, look, down; readonly float[] shaved; long last = long.MinValue / 2;
     readonly double[] line; int lineAt, loud; readonly double quiet;  // 최근 표본 2*HALF개를 두 번 이어 적어 끊김 없이 읽는다. quiet: 이보다 작으면 사이 값도 문턱을 넘지 못한다
 
     public Dsp(int rate) {
-        this.rate = rate; ahead = Math.Max(2 * HALF, 2 * (rate / 400)); box = ahead / 2 + 1; turn = 50.0 / rate; release = Math.Exp(-1 / (0.15 * rate)); pole = 1 - Math.Exp(-2 * Math.PI * 700 / rate);
+        this.rate = rate; box = Math.Max(HALF, rate / 400) + 1; ahead = 2 * (box - 1) + HALF; turn = 50.0 / rate; release = Math.Exp(-1 / (0.15 * rate)); pole = 1 - Math.Exp(-2 * Math.PI * 700 / rate);
         int size = 256; while (size < ahead + 4 * HALF) size *= 2; mask = size - 1; past = new float[size * 2];
         box1 = new double[box]; box2 = new double[box]; int hold = 2 * box; cut = new double[1]; peak = new double[hold]; when = new long[hold];
         over = rate < 80000 ? 4 : rate < 160000 ? 2 : 1; shaved = new float[size * over * 2];
-        up = new double[over * 2 * HALF]; down = new double[2 * HALF * over + 1];
-        for (int j = 0; j < over; j++) { double s = 0; for (int k = 0; k < 2 * HALF; k++) s += up[j * 2 * HALF + k] = Sinc(k - HALF + 1 - (double)j / over); for (int k = 0; k < 2 * HALF; k++) up[j * 2 * HALF + k] /= s; }
-        double all = 0; for (int k = 0; k < down.Length; k++) all += down[k] = Sinc((double)(k - HALF * over) / over); for (int k = 0; k < down.Length; k++) down[k] /= all;
-        line = new double[8 * HALF]; double most = 1; for (int j = 0; j < over; j++) { double s = 0; for (int k = 0; k < 2 * HALF; k++) s += Math.Abs(up[j * 2 * HALF + k]); most = Math.Max(most, s); } quiet = KNEE / most * 0.999;
+        up = Between(8); look = Between(SHARP); down = new double[2 * HALF * over + 1];
+        
+        double all = 0; for (int k = 0; k < down.Length; k++) all += down[k] = Sinc((double)(k - HALF * over) / over, 8); for (int k = 0; k < down.Length; k++) down[k] /= all;
+        line = new double[8 * HALF]; double most = 1; for (int j = 0; j < over; j++) { double s = 0; double z = 0; for (int k = 0; k < 2 * HALF; k++) { s += Math.Abs(up[j * 2 * HALF + k]); z += Math.Abs(look[j * 2 * HALF + k]); } most = Math.Max(most, Math.Max(s, z)); } quiet = KNEE / most * 0.999;
     }
     static double Bessel(double x) { double s = 1, t = 1; for (int k = 1; k < 40; k++) { t *= x / (2 * k) * x / (2 * k); s += t; } return s; }
-    static double Sinc(double x) { double r = x / HALF; if (Math.Abs(r) >= 1) return 0; return (x == 0 ? 1 : Math.Sin(Math.PI * x) / (Math.PI * x)) * Bessel(8 * Math.Sqrt(1 - r * r)) / Bessel(8); }
+    double[] Between(double beta) { var t = new double[over * 2 * HALF]; for (int j = 0; j < over; j++) { double s = 0; for (int k = 0; k < 2 * HALF; k++) s += t[j * 2 * HALF + k] = Sinc(k - HALF + 1 - (double)j / over, beta); for (int k = 0; k < 2 * HALF; k++) t[j * 2 * HALF + k] /= s; } return t; }
+    static double Sinc(double x, double beta) { double r = x / HALF; if (Math.Abs(r) >= 1) return 0; return (x == 0 ? 1 : Math.Sin(Math.PI * x) / (Math.PI * x)) * Bessel(beta * Math.Sqrt(1 - r * r)) / Bessel(beta); }
 
     // filters: 밴드 값을 Eq.Solve로 푼 것. cross: 0 끔, 1 약하게, 2 강하게. width: 좌우 폭(1이 원래)
     public void Set(int mode, double pre, double[] g, int cross, double width) {
         feedTo = FEED[cross]; wideTo = width; turning = rate / 20; feedStep = (feedTo - feed) / turning; wideStep = (wideTo - wide) / turning; if (feedStep == 0 && wideStep == 0) turning = 0;
         for (int i = 0; i < Eq.N; i++) want[i] = Eq.Fits(i, rate) ? g[i] : 0; want[Eq.N] = pre;
         left = rate / 20 / BLOCK; bool same = true; for (int i = 0; i <= Eq.N; i++) { step[i] = (want[i] - cur[i]) / left; same &= step[i] == 0; } if (same) left = 0;
-        if (mode != this.mode) { if (mode != OFF && mix[mode] == 0) { warm = ahead + 1 + 4 * HALF; if (mode == LIMITER) Calm(); } this.mode = mode; }
+        if (mode != this.mode) { if (mode != OFF && mix[mode] == 0) { warm = ahead + 1 + 4 * HALF; if (mode == LIMITER) Calm(); if (mix[LIMITER] == 0 && mix[CLIPPER] == 0) { Array.Clear(line, 0, line.Length); loud = 0; } } this.mode = mode; }
         Look();
     }
     void Look() { eq = left > 0; for (int i = 0; i <= Eq.N; i++) eq |= cur[i] != 0; side = turning > 0 || feed != 0 || wide != 1; On |= eq || side || mode != OFF || mix[OFF] < 1; }   // 끄는 것은 Next에서, 미리 읽어 둔 소리까지 다 나간 뒤에
@@ -95,7 +97,7 @@ unsafe class Dsp {
     public void Snap() {
         at = -1; for (int i = 0; i <= Eq.N; i++) cur[i] = want[i]; left = 0; warm = 0; feed = feedTo; wide = wideTo; turning = 0; for (int i = 0; i < 3; i++) mix[i] = i == mode ? 1 : 0; Tune(); On = false; Look();
     }
-    void Calm() { Array.Clear(box1, 0, box); Array.Clear(box2, 0, box); sum1 = sum2 = held = 0; some1 = some2 = head = tail = 0; }
+    void Calm() { Array.Clear(box1, 0, box); Array.Clear(box2, 0, box); sum1 = sum2 = held = l1 = l2 = r1 = r2 = 0; some1 = some2 = head = tail = 0; }
     void Start(long rd, float[] ring, int cap, long wr) {
         Array.Clear(past, 0, past.Length); Array.Clear(shaved, 0, shaved.Length); Array.Clear(s1, 0, s1.Length); Array.Clear(s2, 0, s2.Length); Array.Clear(line, 0, line.Length); loud = 0; low = 0; last = long.MinValue / 2; Calm(); Tune();
         at = fed = rd; thin = -1; count = 0; for (int i = 0; i < ahead; i++) Feed(ring, cap, wr);
@@ -128,20 +130,34 @@ unsafe class Dsp {
             double mid = (l + r) / 2, dif = (l - r) / 2; low += pole * (dif - low); if (Math.Abs(low) < 1e-15) low = 0; dif = wide * (dif - feed * low); l = mid + dif; r = mid - dif;
         }
         int w = (int)(fed & mask) * 2; past[w] = (float)l; past[w + 1] = (float)r;
-        if (mode == LIMITER || mix[LIMITER] > 0) Watch(Math.Max(Math.Abs(past[w]), Math.Abs(past[w + 1])));
-        if (mode == CLIPPER || mix[CLIPPER] > 0) {
+        bool lim = mode == LIMITER || mix[LIMITER] > 0, clip = mode == CLIPPER || mix[CLIPPER] > 0;
+        if (lim || clip) {
             int q = 2 * lineAt, e = q + 4 * HALF; fixed (double* p = line) { p[q] = p[e] = past[w]; p[q + 1] = p[e + 1] = past[w + 1]; } if (++lineAt == 2 * HALF) lineAt = 0;
-            if (Math.Abs(past[w]) > quiet || Math.Abs(past[w + 1]) > quiet) loud = 2 * HALF; else if (loud > 0) loud--; Shave(fed - HALF);
+            if (Math.Abs(past[w]) > quiet || Math.Abs(past[w + 1]) > quiet) loud = 2 * HALF; else if (loud > 0) loud--; if (lim) Watch(loud > 0 ? True() : 0); if (clip) Shave(fed - HALF);
         }
         fed++;
     }
     void Watch(double p) {
-        double need = p > 1 ? 1 - 1 / p : 0; int hold = peak.Length; tick++;
+        double need = p > TOP ? 1 - TOP / p : 0; int hold = peak.Length; tick++;
         while (tail != head && peak[(tail + hold - 1) % hold] <= need) tail = (tail + hold - 1) % hold;  // 최근 구간의 가장 큰 값
         peak[tail] = need; when[tail] = tick; tail = (tail + 1) % hold; if (when[head] <= tick - (hold - 1)) head = (head + 1) % hold;
         double most = peak[head]; held *= release; if (held < 1e-6) held = 0; if (most > held) held = most;
         int k = (int)(tick % box); double old = box1[k]; box1[k] = held; if (old != 0) some1--; if (held != 0) some1++; sum1 = some1 == 0 ? 0 : sum1 + held - old;
         double mean = sum1 / box; old = box2[k]; box2[k] = mean; if (old != 0) some2--; if (mean != 0) some2++; sum2 = some2 == 0 ? 0 : sum2 + mean - old;
+    }
+    // HALF 프레임 앞의 표본과 그다음 표본 사이에서 가장 큰 값. 사이 값들 중 솟은 곳은 포물선으로 이어 꼭대기를 찾는다
+    double True() {
+        double most = 0;
+        fixed (double* p0 = &line[2 * lineAt], u0 = look)
+            for (int j = 0; j < over; j++) {
+                double l = 0, r = 0;
+                if (j == 0) { l = p0[2 * HALF - 2]; r = p0[2 * HALF - 1]; } else { double* p = p0, u = u0 + j * 2 * HALF; for (int k = 0; k < 2 * HALF; k += 2, p += 4) { l += p[0] * u[k] + p[2] * u[k + 1]; r += p[1] * u[k] + p[3] * u[k + 1]; } }
+                most = Math.Max(most, Math.Max(Top(l2, l1, l), Top(r2, r1, r))); l2 = l1; l1 = l; r2 = r1; r1 = r;
+            }
+        return most;
+    }
+    static double Top(double a, double b, double c) {  // 이웃한 세 값의 꼭대기
+        if (b < 0) { a = -a; b = -b; c = -c; } if (b < a || b < c) return b; double bend = a - 2 * b + c; return bend < 0 ? b - (a - c) * (a - c) / (8 * bend) : b;
     }
     static double Round(double x) { double a = Math.Abs(x); if (a <= KNEE) return 0; double y = 1 - (1 - KNEE) * Math.Exp(-(a - KNEE) / (1 - KNEE)); return x > 0 ? y - a : a - y; }  // 깎이는 양
     void Shave(long c) {  // c와 c+1 사이의 값들. 표본 수가 2의 거듭제곱이라 자리는 & 로 찾는다

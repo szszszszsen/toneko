@@ -23,7 +23,7 @@ Requirements: 64-bit Windows 10 or later, about 400 MB of free space.
 - **Meter:** waveform, scope, spectrum, stereo vector, VU, LUFS, true peak and RMS max.
 - **Spectrogram:** with bar numbers, and the note name of the loudest bass.
 - **Beat:** tempo, first beat of the bar and key are detected automatically, and tempo changes within a track are followed. Correct them by hand when they are wrong; corrections are kept per track.
-- **DSP:** 7-band equalizer with presets, crossfeed, stereo width, a five-slot rack for your own 64-bit VST and VST3 effects, and a limiter or clipper. All off by default, and the sound is untouched while they are off.
+- **DSP:** 7-band equalizer with presets, crossfeed, stereo width, a five-slot rack for your own 64-bit VST and VST3 effects, and a true peak limiter or a clipper. All off by default, and the sound is untouched while they are off.
 - **Playlists:** as many as you like. Drag to reorder, or drag out of the window to copy the original files.
 - **Themes:** ten Basic themes, plus ten Special ones. The layout adapts to the shape of the window.
 

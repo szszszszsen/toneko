@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
+CUTS = "buffer empty", "device late", "effect rack late"  # output.cs의 Cuts가 세는 순서
 HERE = Path(__file__).resolve().parent
 AHEAD = 2.0   # 미리 풀어 두는 길이(초)
 IDLE = 5      # 멈춘 뒤 이만큼(초) 지나면 장치를 놓아준다
@@ -32,6 +33,14 @@ def native():
 def said(e):
     """오류에서 사람이 읽을 말만"""
     return getattr(e, "strerror", None) or getattr(e, "Message", None) or str(e) or type(e).__name__
+
+
+def cpu_times():
+    """컴퓨터 전체의 (쉰 시간, 모든 시간)"""
+    import ctypes
+    v = [ctypes.c_ulonglong() for _ in range(3)]
+    ctypes.windll.kernel32.GetSystemTimes(*map(ctypes.byref, v))
+    return v[0].value, v[1].value + v[2].value
 
 
 class NoDevice(Exception):
@@ -158,8 +167,9 @@ class Track:
 
 
 class Engine:
-    def __init__(self, path_of, gain_of=lambda id: 1.0, on_change=lambda: None):
-        self.path_of, self.gain_of, self.on_change = path_of, gain_of, on_change
+    def __init__(self, path_of, gain_of=lambda id: 1.0, on_change=lambda: None, on_cut=print):
+        self.path_of, self.gain_of, self.on_change, self.on_cut = path_of, gain_of, on_change, on_cut
+        self.cuts, self.counted, self.counted_at, self.cpu = [0.0] * 6, [0.0] * 6, 0, None  # 끊긴 횟수와 ms를 원인마다: 켠 뒤로 모두, 지금 출력부에서 이미 센 것
         self.cv = threading.Condition(threading.RLock())
         self.device = self.wanted = ""  # wanted: 설정한 장치, device: 실제로 쓰는 장치
         self.volume, self.rates = 0.64, {}
@@ -551,13 +561,34 @@ class Engine:
         with self.cv:
             out.Volume(self.volume, True)
             out.Shape(self.shape)
-            self.out, self.out_key = out, (self.device, rate)
+            self.out, self.out_key, self.counted = out, (self.device, rate), [0.0] * 6
             if self.device == self.wanted:
                 self.worked = self.device
                 self.note = None if not self.stalls else self.note
             self.marks.clear()
 
+    def tally(self, now=False):
+        """출력부가 센 끊김을 1초마다 보고, 새로 생겼으면 까닭을 짐작할 만한 것과 함께 적는다"""
+        if not self.out or not now and time.monotonic() - self.counted_at < 1:
+            return
+        self.counted_at = time.monotonic()
+        was, self.cpu = self.cpu, cpu_times()
+        got = [float(v) for v in self.out.Cuts.split(",")]
+        new, self.counted = [a - b for a, b in zip(got, self.counted)], got
+        if not any(new):
+            return
+        self.cuts = [a + b for a, b in zip(self.cuts, new)]
+        track, pos = self.where()
+        total = self.cpu[1] - was[1] if was else 0
+        self.on_cut("  ".join([
+            ", ".join(f"{name} x{new[2 * i]:.0f} ({new[2 * i + 1]:.0f} ms)" for i, name in enumerate(CUTS) if new[2 * i]),
+            f"{self.parts()[0]} {self.out.Rate} Hz {self.out.Format}",
+            f"decoded ahead {self.ahead:.1f} s",
+            f"CPU {100 - 100 * (self.cpu[0] - was[0]) / total:.0f}%" if total else "CPU ?",
+            f"{int(pos) // 60}:{int(pos) % 60:02} {Path(track.path).name}" if track else ""]))
+
     def close(self):
+        self.tally(True)
         with self.cv:
             out, self.out = self.out, None
         if out:
@@ -589,6 +620,7 @@ class Engine:
                 job()
                 continue
             self.listen()
+            self.tally()
             out = self.out
             if out and out.Error:
                 print("output:", out.Error, file=sys.stderr)

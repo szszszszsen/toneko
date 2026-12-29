@@ -102,6 +102,18 @@ def save(changed=True):
         touch()
 
 
+def on_cut(text):
+    """소리가 끊긴 것을 dropouts.txt에 한 줄씩 남긴다. 켤 때마다 지워지는 log.txt와 달리 이어서 적고, 너무 길어지면 옛것부터 버린다"""
+    f = HOME / "dropouts.txt"
+    try:
+        if f.exists() and f.stat().st_size > 200_000:
+            write(f, "".join(f.read_text(encoding="utf-8", errors="replace").splitlines(True)[-500:]))
+        with open(f, "a", encoding="utf-8") as h:
+            h.write(time.strftime("%Y-%m-%d %H:%M:%S  ") + text + "\n")
+    except OSError:
+        traceback.print_exc()
+
+
 def new_list(name=None, ids=()):
     names = {l["name"] for l in lists}
     base = (name or "").strip()[:60] or "Playlist"
@@ -752,6 +764,8 @@ class Handler(SimpleHTTPRequestHandler):
             query = parse_qs(url.query)
             rate, at, data = player.wave(int(query["key"][0]), int(query["from"][0]))
             return self.send_bytes(struct.pack("<ii", rate, at) + data)
+        if path == "/api/dropouts":  # 켠 뒤로 끊긴 횟수와 길이(ms)
+            return self.reply({name: player.cuts[2 * i:2 * i + 2] for i, name in enumerate(engine.CUTS)})
         if path == "/api/devices":
             return self.reply(worker.devices())
         if path == "/api/plugins":
@@ -946,7 +960,7 @@ def make_server():
     load_fixes()
     load_playlist()  # 포트를 잡은 뒤에만 library를 건드린다
     global player
-    player = engine.Engine(sound_of, gain_of)
+    player = engine.Engine(sound_of, gain_of, on_cut=on_cut)
     shape()
     player.set_device(settings.get("device", ""))
 

@@ -88,7 +88,7 @@ unsafe partial class Output {
             if (joined) {
                 if (a < f + n) { nudge.WaitOne(2); continue; }
                 bool ok = link.Process_(Put(q, link, f, n), spare); bool turnOff = ok && (link.Want || link.Version != version) || got == null; double m0 = mix, m1 = turnOff ? 0 : !live && p == first ? 1 : Math.Min(1, mix + 0.5); if (!live && p == first) m0 = 1;
-                if (!ok) { joined = false; f = long.MinValue; mix = 0; late++; continue; }
+                if (!ok) { joined = false; f = long.MinValue; mix = 0; late++; if (live && !rest) Cut(2, n * 1000.0 / Rate); continue; }
                 for (int i = 0; i < n; i++) { double m = m0 + (m1 - m0) * (i + 1) / n; int j = (int)((p + i) % size) * 2; float x = q.pre[j], y = q.pre[j + 1]; q.wet[j] = m == 1 ? link.Out[2 * i] : (float)(x + (link.Out[2 * i] - x) * m); q.wet[j + 1] = m == 1 ? link.Out[2 * i + 1] : (float)(y + (link.Out[2 * i + 1] - y) * m); }
                 mix = m1; f += n; o += n; if (turnOff) { joined = false; f = long.MinValue; }
             } else {

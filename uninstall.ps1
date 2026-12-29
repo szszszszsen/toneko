@@ -17,7 +17,7 @@ if (-not $Quiet) {
     $keep = $answer -eq "Yes"
 }
 Set-Location $env:TEMP
-$items = @("engine", "files", "_internal", "cache", "log.txt")
+$items = @("engine", "files", "_internal", "cache", "log.txt", "dropouts.txt")
 if (-not $keep) { $items += "library", "settings.json", "ui.txt" }
 $items += "Toneko.exe", "uninstall.ps1"
 # 설치한 것만 이름으로 지운다. 폴더는 비었을 때만 없앤다

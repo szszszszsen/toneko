@@ -32,6 +32,31 @@ public abstract partial class Output {
     protected long sent;             // 장치로 보낸 프레임 수 (무음 포함)
     double snap; long snapTick;      // snapTick 시각에 실제로 들리던 장치 기준 프레임
 
+    // 끊김 세기. 0: 통이 비었다, 1: 장치에 줄 때를 놓쳤다, 2: 이펙트 랙이 늦었다. 소리를 바꾸지 않고 세기만 한다
+    readonly int[] cuts = new int[3]; readonly double[] lost = new double[3];   // 횟수, 빈 길이(ms)
+    long dryAt = -1, dry, called; int calls;   // dryAt: 통이 빈 자리. 여기에 소리가 이어서 들어와야 끊김이다 (곡이 끝나 빈 것은 아니다)
+    public string Cuts { get { lock (gate) return string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0},{1:0},{2},{3:0},{4},{5:0}", cuts[0], lost[0], cuts[1], lost[1], cuts[2], lost[2]); } }
+    void Cut(int kind, double ms) { lock (gate) { cuts[kind]++; lost[kind] += ms; } }
+    // 장치가 소리를 가져갈 때마다. hold: 장치에 들어 있던 길이(초), 그보다 늦게 왔으면 그동안 장치가 비어 있었다. 여는 중이거나 컴퓨터가 잠들었던 것은 세지 않는다
+    protected void Asked(double hold, bool empty) {
+        long now = Stopwatch.GetTimestamp(); double late = (now - called) / (double)Stopwatch.Frequency - hold; called = now;
+        if (++calls > 20 && empty && late > 0 && late < 3) lock (gate) if (began && !paused && rd < wr) Cut(1, late * 1000);
+    }
+
+    // ASIO용. 드라이버마다 부르는 버릇이 다르다. 몰아서 부르기도 하고, 늦은 뒤에 밀린 것을 한꺼번에 부르기도 한다. 그래서 0.5초마다 두 가지를 본다
+    // 가져간 양이 시간보다 뒤처진 채로 남았는지(건너뛰었다), 부르는 간격이 처음 5초 동안 익힌 평소보다 훨씬 벌어졌는지(늦었다 따라잡았다)
+    const int LEARN = 10; readonly double[] usual = new double[LEARN]; long firstAsk, windowAt; double given, least = double.MaxValue, before, widest, limit, behindBy, lateBy; int windows;
+    protected void Asked(int frames) {
+        long now = Stopwatch.GetTimestamp(); double f = Stopwatch.Frequency, gap = 0; if (firstAsk == 0) firstAsk = windowAt = now; else gap = (now - called) / f; called = now;
+        double behind = (now - firstAsk) / f - given / Rate; given += frames; least = Math.Min(least, behind); widest = Math.Max(widest, gap);
+        if (now - windowAt < f / 2) return;
+        double skip = least - before, wait = widest - limit; before = least; least = double.MaxValue; widest = 0; windowAt = now;
+        if (windows < LEARN) { usual[windows++] = wait + limit; if (windows == LEARN) { Array.Sort(usual); limit = 2 * Math.Max(usual[LEARN / 2], (double)frames / Rate); } return; }
+        bool cut = false; if (skip > Math.Max(0.002, 0.5 * frames / Rate) && skip < 3) { behindBy += skip; cut = true; } if (wait > 0 && wait < 3) { lateBy += wait; cut = true; }
+        if (cut) return; double ms = 1000 * Math.Max(behindBy, lateBy); behindBy = lateBy = 0;   // 두 구간에 걸친 것은 하나로 센다
+        if (ms > 0) lock (gate) if (began && !paused && rd < wr) Cut(1, ms);
+    }
+
     protected void Setup(int rate) {
         Rate = rate; cap = rate; ring = new float[cap * 2]; dsp = new Dsp(rate);
         snapTick = Stopwatch.GetTimestamp();
@@ -46,6 +71,7 @@ public abstract partial class Output {
             if (n <= 0) return 0;
             Marshal.Copy(new IntPtr(data), ring, at * 2, a * 2);
             if (n > a) Marshal.Copy(new IntPtr(data + a * 8L), ring, 0, (n - a) * 2);
+            if (dryAt == wr) Cut(0, dry * 1000.0 / Rate); dryAt = -1; dry = 0;
             wr += n;
             return n;
         }
@@ -70,7 +96,7 @@ public abstract partial class Output {
                 }
                 tailLen = n;
             }
-            rd = floor = wr; began = false; dsp.Snap(); turn++; if (line != null) { line.c.Snap(); line.from = line.to = wr; blend = 0; } nudge.Set();
+            rd = floor = wr; began = false; dryAt = -1; dry = 0; dsp.Snap(); turn++; if (line != null) { line.c.Snap(); line.from = line.to = wr; blend = 0; } nudge.Set();
             Monitor.PulseAll(gate);
             return wr;
         }
@@ -90,6 +116,7 @@ public abstract partial class Output {
                 double g = gain * fade; Sound(rd, out l, out r); began = true;
                 work[2 * i] = g == 1 ? l : (float)(l * g); work[2 * i + 1] = g == 1 ? r : (float)(r * g);
             }
+            if (began && !paused && i < n && rd == wr) { dryAt = wr; dry += n - i; }
             if (paused && rd == wr) fade = 0;
             Array.Clear(work, 2 * i, 2 * (n - i));
             logAt = (logAt + 1) % LOG; logDev[logAt] = sent + skip; logRd[logAt] = from; logN[logAt] = (int)(rd - from);
@@ -288,6 +315,7 @@ public class Wasapi : Output {
                 late = 0; Started = true;
                 int n = size;
                 if (!exclusive) { int pad; Check(c.GetCurrentPadding(out pad)); n = size - pad; }
+                Asked((exclusive ? 2.0 : 1.0) * size / Rate, exclusive || n == size);
                 if (n > 0) { Check(render.GetBuffer(n, out p)); Fill(n); Store((byte*)p, n, kind, stride, -1); Check(render.ReleaseBuffer(n, 0)); }
                 ulong pos, qpc;
                 if (clock.GetPosition(out pos, out qpc) >= 0) Snap(pos * (double)Rate / freq, (long)(qpc / 10000000.0 * Stopwatch.Frequency));
@@ -387,7 +415,7 @@ public class Asio : Output {
     }
     unsafe void OnSwap(int index, int direct) {
         long now = Stopwatch.GetTimestamp(); Snap(sent - latency, now);
-        Fill(size); if (driver != null && ready.WaitOne(0)) Started = true;
+        Asked(size); Fill(size); if (driver != null && ready.WaitOne(0)) Started = true;
         for (int i = 0; i < 2; i++) { byte* to = (byte*)(index == 0 ? infos[i].a : infos[i].b); if (to != null) Store(to, size, kind, stride, i); }
         if (done != null) done(driver.p);
     }
