@@ -1,7 +1,7 @@
 // 화면 위에 떠 있는 것: 메뉴, 설정 창, 묻는 창, 아이콘 설명, 글을 쓰는 칸. 자리는 모니터 배율(dp)을 뺀 픽셀로 적는다
 using System; using System.Linq; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.Drawing.Drawing2D; using System.Drawing.Imaging; using System.Runtime.InteropServices; using System.Text; using System.Threading.Tasks; using System.Windows.Forms;
 unsafe partial class Full {
-    const string VERSION = "1.7.0"; double dp = 1; double UW { get { return W / dp; } } double UH { get { return H / dp; } } double ux { get { return px / dp; } } double uy { get { return py / dp; } }
+    const string VERSION = "1.7.2"; double dp = 1; double UW { get { return W / dp; } } double UH { get { return H / dp; } } double ux { get { return px / dp; } } double uy { get { return py / dp; } }
     delegate int MkParams(IntPtr o, float gamma, float contrast, float level, int geometry, int mode, out IntPtr r); delegate void SetP(IntPtr o, IntPtr p); IntPtr flatInk;
     void Flat() { if (flatInk == IntPtr.Zero) V.Ok(V.F<MkParams>(dw, 12)(dw, 2.2f, 1, 1, 0, 0, out flatInk)); Set(new M32(dp, 0, 0, dp, 0, 0)); V.F<SetI>(rt, 34)(rt, 2); V.F<SetP>(rt, 36)(rt, flatInk); } void Unflat() { V.F<SetP>(rt, 36)(rt, IntPtr.Zero); V.F<SetI>(rt, 34)(rt, 1); Base(); }
     double Rise(int font, double fs, out double high, out double gap) { ushort* fm = stackalloc ushort[16]; IntPtr f = Base_(font); V.F<GetFm>(f, 8)(f, fm); double a = Math.Floor(fs * fm[1] / fm[0] + 0.5); high = a + Math.Floor(fs * fm[2] / fm[0] + 0.5); gap = Math.Floor(fs * (short)fm[3] / fm[0] + 0.5); return a; }
