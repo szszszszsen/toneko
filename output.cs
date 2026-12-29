@@ -235,9 +235,11 @@ public class Wasapi : Output {
         if (hr == unchecked((int)0x8889000E)) throw new Exception("Exclusive mode is turned off for this device in Windows.");
         throw new Exception("Audio device error 0x" + hr.ToString("X8"));
     }
+    // 쓰고 난 것은 바로 놓아준다. 가비지 수집을 기다리면 곡을 틀 때마다 핸들이 하나씩 쌓인다
+    static void Free(params object[] all) { foreach (object o in all) if (o != null) Marshal.ReleaseComObject(o); }
     static IDevice Find(string id) {  // id가 비었으면 Windows 기본 장치
         IDeviceList all = (IDeviceList)new DeviceList(); IDevice d;
-        int hr = string.IsNullOrEmpty(id) ? all.GetDefaultAudioEndpoint(0, 0, out d) : all.GetDevice(id, out d);
+        int hr = string.IsNullOrEmpty(id) ? all.GetDefaultAudioEndpoint(0, 0, out d) : all.GetDevice(id, out d); Free(all);
         if (hr < 0 || d == null) throw new Exception("No output device was found.");
         return d;
     }
@@ -251,8 +253,8 @@ public class Wasapi : Output {
         try { return (Wave)Marshal.PtrToStructure(p, typeof(Wave)); } finally { Marshal.FreeCoTaskMem(p); }
     }
     public static string DefaultId() {
-        IDevice d; string id = "";
-        if (((IDeviceList)new DeviceList()).GetDefaultAudioEndpoint(0, 0, out d) >= 0 && d != null) d.GetId(out id);
+        IDeviceList all = (IDeviceList)new DeviceList(); IDevice d = null; string id = "";
+        try { if (all.GetDefaultAudioEndpoint(0, 0, out d) >= 0 && d != null) d.GetId(out id); } finally { Free(d, all); }
         return id;
     }
     public static string[] List() {  // id, 이름을 번갈아
@@ -268,8 +270,11 @@ public class Wasapi : Output {
     }
     // 샘플레이트마다 이 장치에서 실제로 쓸 것. 공유 모드는 Windows 믹서의 것, 독점 모드는 되도록 곡의 것
     public static int[] Pick(string id, bool exclusive, int[] rates) {
-        IClient c = Open(Find(id)); int mix = (int)Mix(c).rate; Wave w = new Wave();
-        return Array.ConvertAll(rates, r => exclusive && Best(c, r, ref w) != null ? r : mix);
+        IDevice d = Find(id); IClient c = null;
+        try {
+            c = Open(d); int mix = (int)Mix(c).rate; Wave w = new Wave();
+            return Array.ConvertAll(rates, r => exclusive && Best(c, r, ref w) != null ? r : mix);
+        } finally { Free(c, d); }
     }
 
     readonly string id; readonly bool exclusive;

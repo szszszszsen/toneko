@@ -388,7 +388,7 @@ partial class Full {
             case "View": return new List<MI> { M("Theme", null, false, false, () => new[] { "Basic", "Special" }.Select((n, i) => M(n, null, false, i == 0 == (K == 0), () => THEMES.Where(p => (p.Value.Split('|')[1] == "") == (i == 0)).Select(p => M(p.Value.Split('|')[0], () => Setting("theme", p.Key), false, p.Key == theme)).ToList())).ToList()), SEP, M("fullscreen"), M("onTop", false, set.B("onTop")) };
             case "Playback": return new List<MI> { M("toggle"), M("stop", D == null), M("prev"), M("next"), SEP, M("Order", null, false, false, () => MODES.Select((m, i) => M(MODEN[i], () => SetMode(m), false, m == mode)).ToList()), M("stopAfter", false, stopAfter), M("Cursor follows playback", () => Setting("follow", !follow), false, follow), SEP, M("Beat correction", null, false, D != null && D.isFix, BeatItems), SEP, M("queue", sel.Count == 0), M("Clear queue (" + queue.Count + ")", () => { queue.Clear(); planned = null; }, queue.Count == 0) };
             case "Settings": return TABS.Select(t => M(t[1], () => OpenPrefs(t[0]))).ToList();
-            default: return new List<MI> { M("Controls and shortcuts", () => OpenPrefs("keys")), M("About", About) };
+            default: var help = new List<MI> { M("Controls and shortcuts", () => OpenPrefs("keys")), M("About", About) }; if (Newer != null) { help.Insert(0, M("Download " + Newer, () => Answer(true))); help.Insert(1, SEP); } return help;
         }
     }
     List<MI> RowMenu(Song r) {

@@ -14,7 +14,7 @@
 
 "Windows의 PC 보호" 창이 뜨면 **추가 정보 > 실행**을 누르세요. 서명이 없는 프로그램이라 뜨는 안내입니다.
 
-필요한 환경: 64비트 Windows 10 이상, 빈 공간 약 400MB.
+필요한 환경: 64비트 Windows 10 이상, 빈 공간 약 250MB.
 
 ## 기능
 
@@ -28,6 +28,8 @@
 - **테마:** Basic 10가지와 스페셜한 Special 테마 10가지. 창 비율에 따라 배치가 바뀝니다.
 
 박자와 키는 추정값이라 틀릴 수 있습니다.
+
+새 버전이 나오면 프로그램 화면에 한 번 알려 줍니다. GitHub에 마지막 버전 번호만 물어보고, 자동으로 받지는 않습니다. **Settings > General > New version alerts**에서 끌 수 있습니다.
 
 | Mint Black | Teal Night |
 |---|---|
@@ -59,33 +61,28 @@
 
 ## 소스에서 실행하고 빌드하기
 
-[uv](https://docs.astral.sh/uv/)가 필요합니다.
+[Rust](https://rustup.rs/)와 Visual Studio Build Tools(C++)가 필요합니다.
 
 ```powershell
-.\build.ps1
-.\Toneko\Toneko.exe
+.\build-rust.ps1
+.\Toneko-rust\Toneko.exe
 ```
 
-- `build.ps1`: 창과 엔진을 `Toneko\`에 만들기
-- `build-setup.ps1`: 설치 파일 `Toneko-Setup.exe` 만들기 (`build.ps1` 다음에)
+- `build-rust.ps1`: 창과 엔진을 `Toneko-rust\`에 만들기
+- `build-setup.ps1`: 설치 파일 `Toneko-Setup.exe` 만들기 (`build-rust.ps1` 다음에)
 - `install.ps1`: 빌드한 것을 이 컴퓨터에 설치하기
 
 | 파일 | 하는 일 |
 |---|---|
 | `ui/` | 프로그램 창과 화면 그리기 (Direct2D) |
-| `host.py` | 엔진 프로세스 띄우기 |
-| `server.py` | 창과 통신하는 내부 서버 (이 PC 안에서만 열림) |
-| `engine.py` | 재생 엔진 |
-| `output.cs`, `controls.cs` | WASAPI·ASIO 출력, 미디어 키 |
+| `engine-rs/src/` | 엔진: `server.rs`(창과 통신하는 내부 서버, 이 PC 안에서만 열림), `engine.rs`(재생), `av.rs`(파일과 태그 읽기), `analyze.rs`(음량, 키), `beats.rs`, `turns.rs`(템포, 첫 박, 템포 변화), `kicks.rs`(킥), `store.rs`, `rack.rs` |
+| `engine-rs/csrc/` | 엔진과 FFmpeg, .NET을 잇는 C 코드와 soxr 소스 |
+| `engine-rs/av/` | 음악 파일을 읽는 FFmpeg. 영상 인코더는 뺐음 (`slim.py`) |
+| `bridge.cs`, `output.cs`, `controls.cs` | 엔진이 부르는 곳, WASAPI·ASIO 출력, 미디어 키 |
 | `dsp.cs` | 이퀄라이저, crossfeed, 좌우 폭, 리미터와 클리퍼 |
-| `rack.py`, `rack.cs`, `vst.cs` | 이펙트 랙: 플러그인 찾기, 소리 전달, 플러그인을 돌리는 별도 프로그램 |
-| `analyze.py`, `beats.py`, `worker.py` | 음량·키 분석, 템포와 첫 박 찾기, 분석 프로세스 |
-| `turns.py` | 곡 중간의 템포 변화 따라가기 |
-| `kicks.py`, `kicks_net.py` | 박자 효과가 쓰는 킥 찾기 |
-| `cover.py` | 곡 커버 준비 |
-| `store.py` | 압축한 분석 결과를 읽고 쓰기 |
-| `slim.py` | 빌드에서 영상 인코더 빼기 (Visual Studio Build Tools가 필요하고, 없으면 건너뜀) |
+| `rack.cs`, `vst.cs` | 이펙트 랙: 소리 전달, 플러그인을 돌리는 별도 프로그램 |
 | `web/` | 글꼴 |
+| `*.py`, `build.ps1` | 1.7.2까지 쓰던 파이썬 엔진. 참고용으로 남겨 둠 |
 
 ## 라이선스
 

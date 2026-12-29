@@ -14,7 +14,7 @@ A Windows music player that shows the beat, key, loudness and spectrogram of wha
 
 If Windows shows "Windows protected your PC", choose **More info > Run anyway**. It appears because the program is not signed.
 
-Requirements: 64-bit Windows 10 or later, about 400 MB of free space.
+Requirements: 64-bit Windows 10 or later, about 250 MB of free space.
 
 ## Features
 
@@ -28,6 +28,8 @@ Requirements: 64-bit Windows 10 or later, about 400 MB of free space.
 - **Themes:** ten Basic themes, plus ten Special ones. The layout adapts to the shape of the window.
 
 Tempo and key are estimates and can be wrong.
+
+When a new version is out, Toneko tells you once inside its window. It asks GitHub only for the latest version number and never downloads anything by itself. Turn it off in **Settings > General > New version alerts**.
 
 | Mint Black | Teal Night |
 |---|---|
@@ -59,33 +61,28 @@ Your music files are never copied into the library or changed; Toneko only remem
 
 ## Run and build from source
 
-You need [uv](https://docs.astral.sh/uv/).
+You need [Rust](https://rustup.rs/) and Visual Studio Build Tools (C++).
 
 ```powershell
-.\build.ps1
-.\Toneko\Toneko.exe
+.\build-rust.ps1
+.\Toneko-rust\Toneko.exe
 ```
 
-- `build.ps1` builds the window and the engine into `Toneko\`
-- `build-setup.ps1` builds the installer `Toneko-Setup.exe` (run `build.ps1` first)
+- `build-rust.ps1` builds the window and the engine into `Toneko-rust\`
+- `build-setup.ps1` builds the installer `Toneko-Setup.exe` (run `build-rust.ps1` first)
 - `install.ps1` installs your build on this PC
 
 | File | What it does |
 |---|---|
 | `ui/` | The window and everything drawn in it (Direct2D) |
-| `host.py` | Starts the engine process |
-| `server.py` | Internal server the window talks to (reachable from this PC only) |
-| `engine.py` | Playback engine |
-| `output.cs`, `controls.cs` | WASAPI and ASIO output, media keys |
+| `engine-rs/src/` | The engine: `server.rs` (internal server the window talks to, reachable from this PC only), `engine.rs` (playback), `av.rs` (reading files and tags), `analyze.rs` (loudness, key), `beats.rs`, `turns.rs` (tempo, first beat, tempo changes), `kicks.rs` (kick drums), `store.rs`, `rack.rs` |
+| `engine-rs/csrc/` | The C code between the engine, FFmpeg and .NET, and the soxr source |
+| `engine-rs/av/` | FFmpeg libraries for reading music files, without the video encoders (`slim.py`) |
+| `bridge.cs`, `output.cs`, `controls.cs` | Calls from the engine, WASAPI and ASIO output, media keys |
 | `dsp.cs` | Equalizer, crossfeed, stereo width, limiter and clipper |
-| `rack.py`, `rack.cs`, `vst.cs` | Effect rack: plug-in search, audio hand-over, and the separate program that runs the plug-ins |
-| `analyze.py`, `beats.py`, `worker.py` | Loudness and key analysis, tempo and first beat, analysis process |
-| `turns.py` | Follows tempo changes within a track |
-| `kicks.py`, `kicks_net.py` | Finds kick drums for the beat effect |
-| `cover.py` | Prepares cover art |
-| `store.py` | Reads and writes the compressed analysis files |
-| `slim.py` | Leaves the video encoders out of the build (needs Visual Studio Build Tools; skipped without them) |
+| `rack.cs`, `vst.cs` | Effect rack: audio hand-over, and the separate program that runs the plug-ins |
 | `web/` | Fonts |
+| `*.py`, `build.ps1` | The Python engine used up to 1.7.2, kept for reference |
 
 Code comments are in Korean.
 

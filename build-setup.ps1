@@ -1,7 +1,7 @@
-﻿# 다른 컴퓨터용 설치 파일 Toneko-Setup.exe 만들기. 먼저 build.ps1을 실행해 둔다
+﻿# 다른 컴퓨터용 설치 파일 Toneko-Setup.exe 만들기. 먼저 build-rust.ps1을 실행해 둔다
 # 이 컴퓨터의 곡 목록, 분석 결과, 설정은 넣지 않는다
 $ErrorActionPreference = "Stop"
-$from = "$PSScriptRoot\Toneko"; $work = Join-Path $env:TEMP "toneko-setup"
+$from = "$PSScriptRoot\Toneko-rust"; $work = Join-Path $env:TEMP "toneko-setup"
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if (Test-Path $work) { Remove-Item $work -Recurse -Force }
 New-Item -ItemType Directory "$work\files" | Out-Null

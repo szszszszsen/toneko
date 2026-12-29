@@ -707,11 +707,12 @@ static double Db(double v, int i) { return v / 255 * 75 - 85 - 3 * Math.Log(HZ(i
     // ---------- 마우스 ----------
     double px = -1, py = -1; Action<double, double> dragging; Hit downHit; int dropAt = -1; bool dropping, outside, menuDown; double twiceAt = -1e9;
     class Moving { public double x, y; public string id, to, toName; public bool plain, on, copy, over; public int at = -1; } class Boxing { public double x, y, to; public bool on; public HashSet<string> keep; } Moving moving; Boxing boxing;
-    void Point_(MouseEventArgs e) { px = e.X; py = e.Y; mx = dlg != null ? -1 : (e.X - ox) / scale; my = dlg != null ? -1 : (e.Y - oy) / scale; dirty = true; }
+    void Point_(MouseEventArgs e) { px = e.X; py = e.Y; bool off = dlg != null || OnNews && dragging == null && dragged == null && moving == null && boxing == null; mx = off ? -1 : (e.X - ox) / scale; my = off ? -1 : (e.Y - oy) / scale; dirty = true; }
     int RowAt(double y) { return (int)Math.Floor((y - LY + scroll) / ROW); } int GapAt(double y) { return (int)Clamp(Math.Floor((y - LY + scroll) / ROW + 0.5), 0, songs.Count); }
     void Down(MouseEventArgs e) {
-        Point_(e); lastKey = false; HideTip(); bool had = menus.Count > 0; menuDown = MenuAt(ux, uy) >= 0; if (menuDown) return; int head = HeadAt(ux, uy); if (e.Clicks == 2) twiceAt = Ms();
+        bool late = e.Clicks == 2 && Ms() - newsGone < SystemInformation.DoubleClickTime; Point_(e); newsHeld = null; if (late) { menuDown = true; return; } lastKey = false; HideTip(); bool had = menus.Count > 0; menuDown = MenuAt(ux, uy) >= 0; if (menuDown) return; int head = HeadAt(ux, uy); if (e.Clicks == 2) twiceAt = Ms();
         if (dlg != null) { CloseMenu(0); SyncIme(); if (had) return; DlgDown(e, (ModifierKeys & Keys.Shift) != 0); ManyClicks(e, dlg == null ? null : dlg.field); return; }
+        if (OnNews) { BlurSearch(); barOn = -1; CloseMenu(0); if (had || e.Button != MouseButtons.Left) return; var w = WidAt(ux, uy); newsHeld = w == null ? "" : w.id; return; }
         if (head < 0) { barOn = -1; if (e.Button == MouseButtons.Left && InSeek(mx, my)) { CloseMenu(0); if (!seekOn) { seekOn = true; SyncIme(); PressEdit(seek, false); } else PressEdit(seek, (ModifierKeys & Keys.Shift) != 0); ManyClicks(e, seek); return; } BlurSearch(); }
         if (head >= 0) { if (e.Button == MouseButtons.Left) { if (headOn == head) CloseMenu(0); else OpenHead(head); } menuDown = true; return; } CloseMenu(0); bool shift = (ModifierKeys & Keys.Shift) != 0, ctrl = (ModifierKeys & Keys.Control) != 0;
         if (InList(mx, my)) {
@@ -727,11 +728,12 @@ static double Db(double v, int i) { return v / 255 * 75 - 85 - 3 * Math.Log(HZ(i
         if (boxing != null && (boxing.on || Math.Abs(mx - boxing.x) + Math.Abs(my + scroll - boxing.y) > 4)) { boxing.on = true; boxing.to = my + scroll; BoxPick(); }
         if (menus.Count > 0) { int l = MenuAt(ux, uy); if (l >= 0) { int i = ItemAt(menus[l], ux, uy); if (i != menus[l].on || menus.Count == l + 1 && i >= 0 && menus[l].items[i].sub != null) { menus[l].on = i; OpenSub(l); } } int hd = HeadAt(ux, uy); if (headOn >= 0 && hd >= 0 && hd != headOn) OpenHead(hd); }
         if (dlg != null) { var w = menus.Count > 0 || dragging != null ? null : WidAt(ux, uy); Cursor = MenuAt(ux, uy) >= 0 || w != null && (w.kind == 'b' || w.kind == 'l') ? Cursors.Hand : w != null && w.kind == 'i' ? Cursors.IBeam : Cursors.Default; return; }
+        if (OnNews && dragging == null && moving == null && boxing == null) { Hover(null); Cursor = menus.Count == 0 && WidAt(ux, uy) != null ? Cursors.Hand : Cursors.Default; return; }
         var h = menus.Count > 0 || InList(mx, my) ? null : Under(mx, my); Cursor = sizing >= 0 || h != null && h.edge ? Cursors.SizeWE : h != null && !h.off || MenuAt(ux, uy) >= 0 || HeadAt(ux, uy) >= 0 ? Cursors.Hand : InSeek(mx, my) ? Cursors.IBeam : Cursors.Default; Hover(dragging != null || moving != null || boxing != null || h == null ? null : h.tip);
     }
     void Up(MouseEventArgs e) {
         Point_(e); if (dragged != null) { dragged = null; return; } if (menuDown) { menuDown = false; int l = MenuAt(ux, uy); if (l >= 0 && e.Button == MouseButtons.Left) { menus[l].on = ItemAt(menus[l], ux, uy); if (menus[l].on >= 0) Choose(l); } return; }
-        if (dlg != null) { DlgUp(e); return; } if (e.Button == MouseButtons.Right) { if (InList(mx, my) && (ModifierKeys & (Keys.Shift | Keys.Control)) == 0) { int i = RowAt(my); ShowMenu(ux, uy, RowMenu(i >= 0 && i < songs.Count ? songs[i] : null), 0, 0); } else if (mx >= LX && mx <= LX + LWD && my >= 92 + PT && my <= 116 + PT) ShowMenu(ux, uy, ColumnItems(), 0, 0); return; } if (e.Button != MouseButtons.Left) return;
+        if (newsHeld != null) { if (e.Button == MouseButtons.Left) NewsUp_(); return; } if (dlg != null) { DlgUp(e); return; } if (e.Button == MouseButtons.Right) { if (InList(mx, my) && (ModifierKeys & (Keys.Shift | Keys.Control)) == 0) { int i = RowAt(my); ShowMenu(ux, uy, RowMenu(i >= 0 && i < songs.Count ? songs[i] : null), 0, 0); } else if (mx >= LX && mx <= LX + LWD && my >= 92 + PT && my <= 116 + PT) ShowMenu(ux, uy, ColumnItems(), 0, 0); return; } if (e.Button != MouseButtons.Left) return;
         dragging = null; held = null; EndSizing(true); var m = moving; bool box = boxing != null; EndDrag(); var d = downHit; downHit = null; if (d != null && !d.drag) { var h = Under(mx, my); if (h != null && !h.drag && h.id == d.id && h.x == d.x) h.fn(mx, my); Wake(); return; }
         if (m == null) return; if (!m.on) { if (m.plain) Select(m.id); return; } if (m.to != null) { string to = m.to == "" ? null : m.to; var p = Picked(); BeginInvoke((Action)(() => Forget(SendTo(to, p, m.copy)))); return; } if (m.at >= 0) Reorder(m.at);
     }
