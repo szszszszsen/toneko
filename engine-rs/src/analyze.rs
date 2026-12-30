@@ -13,7 +13,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex, Weak};
 
 pub const DATA_VERSION: u32 = 2; // 분석 결과의 버전. 올리면 이미 분석한 곡도 다음에 재생할 때 다시 분석한다
-pub const TURNS: u32 = 4; // 변속을 따라가는 방식(turns.rs)의 번호. 다르면 재생할 때 뒤에서 변속만 다시 본다
+pub const TURNS: u32 = 6; // 변속을 따라가는 방식(turns.rs)과 마디 첫 박을 다시 고르는 방식(beats.rs의 reseat)의 번호. 다르면 재생할 때 뒤에서 박자만 다시 본다
 pub const KICKS: u32 = 1; // 킥을 찾는 방식(kicks.rs)의 번호
 
 pub const SR: usize = 44100;
@@ -577,7 +577,7 @@ fn read_old(out: &Path) -> Option<Value> {
     serde_json::from_slice(&store::read(out, "data")?).ok()
 }
 
-/// 변속을 따라가기 전에 분석한 곡에서 변속만 다시 본다. 뚜렷한 변속을 새로 찾았을 때만 고치고 true
+/// 전에 분석한 곡에서 박자만 다시 본다. 변속이나 마디 첫 박이 달라졌을 때만 고치고 true
 pub fn recheck(src: &str, out: &Path, title: &str, asked: &Asked) -> Result<bool, Quit> {
     let (beats, constant, bpm, turned) = beats::track(&half(&mono(&*decoded(src, asked)?)), asked)?;
     check(asked)?;
@@ -586,7 +586,7 @@ pub fn recheck(src: &str, out: &Path, title: &str, asked: &Asked) -> Result<bool
         let was = auto["bpm"].as_f64().unwrap_or(0.0);
         let same = |k: f64, near: f64| (was * k / bpm - 1.0).abs() < near;
         // 2/3: 셋잇단 곡을 1.5배로 세었던 것. 전에 찾았던 변속이 아니었던 것으로 밝혀지면 그것도 되돌린다
-        if (same(1.0, 0.0001) || turned && same(2.0 / 3.0, 0.005)) && (turned || old.get("turns").and_then(Value::as_f64).unwrap_or(0.0) != 0.0 && old["constant"] == false) {
+        if (same(1.0, 0.0001) || turned && same(2.0 / 3.0, 0.005)) && (turned || constant && old["constant"] == true || old.get("turns").and_then(Value::as_f64).unwrap_or(0.0) != 0.0 && old["constant"] == false) {
             let new: Vec<f64> = beats::refit(&beats, old["dur"].as_f64().unwrap_or(0.0), (0.0, 0)).iter().map(|b| num::round(*b, 4)).collect();
             let before = numbers(&auto["beats"]);
             let fix = old.get("fix").map_or((0.0, 0), |f| (f[0].as_f64().unwrap_or(0.0), f[1].as_f64().unwrap_or(0.0) as i32));

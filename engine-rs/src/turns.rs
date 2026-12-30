@@ -10,6 +10,10 @@ const FPS: f64 = F / 2.0;
 const WIN: f64 = 8.0;
 const ALIKE: f64 = 6.0; // 첫 박을 고를 때 앞 구간의 드럼 자리를 얼마나 따르는지
 const CARRY: f64 = 12.0; // 마디가 끊기지 않고 이어지는 자리를 얼마나 따르는지
+const HUSH: f64 = 0.5; // 박이 평소의 이만큼도 안 들리는 때가
+const REST: usize = 4; // 이 시간(초)만큼 이어지면 조용한 곳으로 본다
+const VAGUE: f64 = 1.5; // 조용한 곳에서 마디 이어짐을 따지는 정도
+const CHORD: f64 = 0.3; // 베이스와 화음이 바뀌는 자리를 얼마나 따르는지
 const CHANGE: f64 = 0.015; // 이보다 작은 차이는 같은 템포로 본다
 const SURE: f64 = 3.0; // 이미 나뉘어 있던 구간의 첫 박은 점수 차이가 이보다 클 때만 옮긴다
 const GAIN: f64 = 0.12; // 새 박이 이만큼은 더 잘 맞고
@@ -304,11 +308,69 @@ fn carry(snd: &Sound, lo: f64, hi: f64, bpm: f64, t0: f64, before: Part) -> [f64
     out.map(|v| (CARRY * v).max(-8.0))
 }
 
+/// 바뀌는 때를 끼고 어느 템포의 박도 한동안 들리지 않는가. 그동안은 어느 박에서 바뀌었는지 알 수 없다
+fn hushed(snd: &Sound, at: f64, bpm: f64, t0: f64, before: Part) -> bool {
+    let on = |bpm: f64, t0: f64, a: f64, z: f64| {
+        let (a, w) = (a.max(0.0), -8.0 * PI * bpm / 60.0);
+        let e = cut(&snd.fine, a, z.min(snd.dur), F);
+        let (x, y) = turn(e, w * ((a * F) as usize as f64 / F - t0), w / F);
+        x.hypot(y) / (sum(e) + 1e-9)
+    };
+    let was = on(before.2, before.3, before.0.max(at - 40.0), at) + 1e-9;
+    let now = on(bpm, t0, at, at + 40.0) + 1e-9;
+    let still = |m: f64| 2.0 < m && m < snd.dur - 2.0 && (on(before.2, before.3, m - 2.0, m + 2.0) / was).max(on(bpm, t0, m - 2.0, m + 2.0) / now) < HUSH;
+    let Some(mid) = [0.0, -1.0, 1.0, -2.0, 2.0].iter().map(|d| at + d).find(|m| still(*m)) else { return false };
+    let side = |s: f64| (1..=2 * REST).find(|k| !still(mid + s * *k as f64 / 2.0)).unwrap_or(2 * REST + 1) - 1;
+    side(-1.0) + side(1.0) >= 2 * REST
+}
+
+/// t0부터 16칸이 각각 마디 첫 박일 점수. 드럼과 화음에, 베이스와 화음이 앞뒤 두 박 사이에서 바뀌는 자리를 더해 본다
+fn first_beats(snd: &Sound, t0: f64, bpm: f64, z: f64) -> [f64; 16] {
+    let mut out = b::bar_scores(snd, t0, 15.0 / bpm, z).unwrap_or([0.0; 16]);
+    let (beat, hop) = (60.0 / bpm, 512.0 / b::SR as f64);
+    for ch in [&snd.changes[0], &snd.changes[3]] {
+        let sums: Vec<Vec<f64>> = ch.sums.iter().map(|m| {
+            let mut s = vec![0.0];
+            s.extend(num::cumsum(&m.windows(2).map(|w| (w[1] - w[0]).max(0.0).ln_1p()).collect::<Vec<_>>()));
+            s
+        }).collect();
+        let last = sums[0].len() - 1;
+        let at = |q: f64| ((q / hop).round_ties_even().max(0.0) as usize).min(last);
+        for m in 0..4 {
+            let n = ((z - t0) / beat - 0.25).max(0.0) as usize;
+            if n < 16 {
+                continue;
+            }
+            let mut d: Vec<f64> = (0..n).map(|i| {
+                let q = t0 + m as f64 * beat / 4.0 + i as f64 * beat;
+                let (a, b, c, e) = (at(q - 2.0 * beat), at(q - 0.05 * beat), at(q + 0.1 * beat), at(q + 2.0 * beat));
+                let (mut pq, mut pp, mut qq) = (0.0, 0.0, 0.0);
+                for s in &sums {
+                    let (p, q) = ((s[b] - s[a]) / (b.max(a + 1) - a) as f64, (s[e] - s[c]) / (e.max(c + 1) - c) as f64);
+                    pq += p * q;
+                    pp += p * p;
+                    qq += q * q;
+                }
+                1.0 - pq / (pp.sqrt() * qq.sqrt() + 1e-9)
+            }).collect();
+            let usual = mean(&d) + 1e-9;
+            d.iter_mut().for_each(|v| *v = (*v / usual).min(6.0));
+            let v: [f64; 4] = std::array::from_fn(|i| mean(&d.iter().skip(i).step_by(4).copied().collect::<Vec<_>>()));
+            let (all, mid) = (mean(&d), mean(&v));
+            let std = mean(&d.iter().map(|x| (x - all) * (x - all)).collect::<Vec<_>>()).sqrt();
+            for i in 0..4 {
+                out[m + 4 * i] += CHORD * ((v[i] - mid) / (std / (n as f64 / 4.0).sqrt() + 1e-9)).clamp(-3.0, 3.0);
+            }
+        }
+    }
+    out
+}
+
 /// 템포가 바뀐 구간의 마디 첫 박과, 같은 박에서 마디 첫 박만 다른 네 자리의 (점수, 시각). got: 앞의 구간들.
 /// 드럼 자리가 앞과 닮고, 마디가 끊기지 않는 자리를 고른다. at: 서서히 바뀌는 동안 이어서 센 마디 첫 박의 시각
 fn seat(snd: &Sound, a: f64, z: f64, bpm: f64, got: &[Part], at: Option<f64>) -> (f64, Vec<(f64, f64)>) {
     let (t0, step) = (place(snd, a, z, bpm, false), 15.0 / bpm);
-    let mut score = b::bar_scores(snd, t0, step, z).unwrap_or([0.0; 16]);
+    let mut score = first_beats(snd, t0, bpm, z);
     let mut like = got[0]; // 앞의 구간들과 드럼 자리가 닮은 쪽을 높게 본다
     for g in got {
         if g.1 - g.0 > like.1 - like.0 {
@@ -334,7 +396,7 @@ fn seat(snd: &Sound, a: f64, z: f64, bpm: f64, got: &[Part], at: Option<f64>) ->
 fn settle(snd: &Sound, parts: &[Part], spans: &[(f64, f64)]) -> Option<Vec<Part>> {
     let alone: Vec<[f64; 16]> = parts.iter().enumerate().map(|(i, (a, z, bpm, t0))| {
         if i > 0 {
-            return b::bar_scores(snd, *t0, 15.0 / bpm, *z).unwrap_or([0.0; 16]);
+            return first_beats(snd, *t0, *bpm, *z);
         }
         let (slot, s) = b::seats(snd, *a, *z, *bpm, true); // 곡의 시작에 맞는 자리까지 본다
         let r = ((t0 - slot[0]) * bpm / 15.0).round_ties_even() as i64;
@@ -343,9 +405,14 @@ fn settle(snd: &Sound, parts: &[Part], spans: &[(f64, f64)]) -> Option<Vec<Part>
     let links: Vec<Vec<[f64; 16]>> = parts.windows(2).zip(spans).map(|(w, (lo, hi))| {
         let ((a, z, b, t), (a1, z1, bpm, t0)) = (w[0], w[1]);
         let at = border(snd, *lo, *hi, (b, t), (bpm, t0));
+        let hush = hushed(snd, at, bpm, t0, (a, z, b, t));
         let like = alike(&pattern(snd, a.max(z - 40.0), z, b, t), &pattern(snd, a1, z1.min(a1 + 40.0), bpm, t0));
         (0..16).map(|j| {
-            let on = carry(snd, at, at, bpm, t0, (a, z, b, t + j as f64 * 15.0 / b));
+            let mut on = carry(snd, at, at, bpm, t0, (a, z, b, t + j as f64 * 15.0 / b));
+            if hush { // 박의 자리만 따르고, 그 가운데 어느 박이 마디 첫 박인지는 조금만 따른다
+                let top: [f64; 4] = std::array::from_fn(|k| (0..4).map(|m| on[k + 4 * m]).fold(f64::NEG_INFINITY, f64::max));
+                on = std::array::from_fn(|i| on[i].max(top[i % 4] - VAGUE));
+            }
             std::array::from_fn(|i| like[(i + 16 - j) % 16] + on[i])
         }).collect()
     }).collect();

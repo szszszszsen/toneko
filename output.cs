@@ -79,7 +79,8 @@ public abstract partial class Output {
     public long Written { get { lock (gate) return wr; } }
     public long Taken { get { lock (gate) return rd; } }
     public void Volume(double v, bool now) { lock (gate) { target = v; if (now) gain = v; } }
-    public void Shape(string s) { int mode, cross; double pre, width; double[] gains; Dsp.Parse(s, out mode, out pre, out gains, out cross, out width); gains = Eq.Solve(gains, Rate); lock (gate) { dsp.Set(mode, pre, gains, cross, width); if (!began) dsp.Snap(); Look(mode, pre, gains, cross, width); } }
+    public void Shape(string s) { int mode, cross; double pre, width, hard; double[] gains; bool truth; Dsp.Parse(s, out mode, out pre, out gains, out cross, out width, out truth, out hard); gains = Eq.Solve(gains, Rate); lock (gate) { dsp.Set(mode, pre, gains, cross, width, truth, hard); if (!began) dsp.Snap(); Look(mode, pre, gains, cross, width, truth, hard); } }
+    public double Took() { lock (gate) return Math.Max(dsp.Took(), line == null ? 0 : line.c.Took()); }   // 지난번 뒤로 리미터나 클리퍼가 가장 많이 줄인 양(dB)
     public void Play(bool fadeIn) { lock (gate) { if (fadeIn) fade = Math.Min(fade, 0); else fade = 1; paused = false; } }
     public void Resume() { lock (gate) paused = false; }
     public void Pause() { lock (gate) paused = true; }
@@ -363,7 +364,18 @@ public class Asio : Output {
         public int Size() { int a, b, best, step; Ok(F<D4>(11)(p, out a, out b, out best, out step)); return best; }
         public bool Can(int rate) { return F<DRate>(12)(p, rate) == 0; }
         public int Rate() { double r; return F<DGet>(13)(p, out r) == 0 ? (int)Math.Round(r) : 0; }
-        public void SetRate(int rate) { if (Rate() != rate) Ok(F<DRate>(14)(p, rate)); }
+        // 샘플레이트를 바꿔 달라고 하고 실제로 도는 것을 돌려준다. 바꿨다고만 하고 안 바꾸거나 조금 뒤에 바꾸는 드라이버가 있어 잠깐 지켜본다
+        public int Turn(int rate) {
+            if (Rate() == rate) return rate;
+            if (F<DRate>(14)(p, rate) != 0) return Rate();
+            for (int i = 0; ; i++) {
+                int now = Rate(); if (now <= 0 || Near(now, rate)) return rate;   // 지금 것을 알려 주지 않으면 바꿨다는 말을 믿는다
+                if (i == 25) return now; Thread.CurrentThread.Join(20);
+            }
+        }
+        // 지금 도는 샘플레이트. 44099처럼 재어서 알려 주면 표준 값으로 고친다. 알려 주지 않으면 0
+        public int Now() { int r = Rate(); foreach (int k in new int[] { 44100, 48000, 88200, 96000, 176400, 192000 }) if (Near(r, k)) return k; return Math.Max(0, r); }
+        public static bool Near(double a, int b) { return Math.Abs(a - b) < b * 0.002; }   // 재어서 알려 주는 드라이버는 44099처럼 조금 어긋난다
         public unsafe string Name(int ch, out int type) {
             Channel c = new Channel(); c.channel = ch; Ok(F<DInfo>(18)(p, ref c)); type = c.type;
             return Marshal.PtrToStringAnsi(new IntPtr(c.name)).Trim();
@@ -386,25 +398,28 @@ public class Asio : Output {
     public static string[] Channels(string name) {
         return OnSta(() => { Driver d = new Driver(name); try { string[] r = new string[d.Outputs()]; int t; for (int i = 0; i < r.Length; i++) r[i] = d.Name(i, out t); return r; } finally { d.Release(); } });
     }
-    // 샘플레이트마다 실제로 쓸 것. 받지 않는 것은 드라이버의 지금 샘플레이트로
+    // 샘플레이트마다 실제로 쓸 것. 바꾸면 몇 초씩 멈추는 드라이버가 있어, 바꾸지 않고 언제나 지금 도는 것을 따라간다
     public static int[] Pick(string name, int[] rates) {
-        return OnSta(() => { Driver d = new Driver(name); try { return Array.ConvertAll(rates, r => d.Can(r) ? r : d.Rate()); } finally { d.Release(); } });
+        return OnSta(() => { Driver d = new Driver(name); try { int now = d.Now(); return Array.ConvertAll(rates, r => now > 0 ? now : d.Can(r) ? r : 0); } finally { d.Release(); } });
     }
 
-    readonly string name; readonly int first;
+    readonly string name; readonly int first; readonly bool settle;   // settle: 샘플레이트를 바꾸지 않고 지금 돌고 있는 것으로 연다. 그러면 Rate가 청한 것과 다르다
     Info[] infos; string kind; int stride, size, latency; Driver driver; D0 done;
     Swap swap; RateChanged rateChanged; Message message; SwapTime swapTime;  // 드라이버가 부르는 동안 지워지지 않게 붙들어 둔다
-    public Asio(string name, int first, int rate) { this.name = name; this.first = first; Setup(rate); Launch(Run, ApartmentState.STA); }
+    public Asio(string name, int first, int rate) : this(name, first, rate, false) { }
+    public Asio(string name, int first, int rate, bool settle) { this.name = name; this.first = first; this.settle = settle; Setup(rate); Launch(Run, ApartmentState.STA); }
     unsafe void Run() {
         driver = new Driver(name); IntPtr mem = IntPtr.Zero; bool made = false;
         try {
-            driver.SetRate(Rate); size = driver.Size();
+            int now = settle ? driver.Now() : 0, real = now > 0 ? now : driver.Turn(Rate);
+            if (!Driver.Near(real, Rate)) { if (!settle || real <= 0) throw new Exception("The ASIO device refused " + (Rate / 1000.0).ToString(System.Globalization.CultureInfo.InvariantCulture) + " kHz."); Setup(real); }
+            size = driver.Size();
             int type, at = first + 1 < driver.Outputs() ? first : 0; driver.Name(at, out type);
             if (type == 16) { kind = "int16"; stride = 2; } else if (type == 17) { kind = "int24"; stride = 3; } else if (type == 18) { kind = "int32"; stride = 4; }
             else if (type == 19) { kind = "float"; stride = 4; } else if (type == 27) { kind = "int32low24"; stride = 4; } else throw new Exception("This ASIO sample format is not supported.");
             Format = kind; int each = Marshal.SizeOf(typeof(Info)); mem = Marshal.AllocHGlobal(each * 2); infos = new Info[2];
             for (int i = 0; i < 2; i++) { infos[i].channel = at + i; Marshal.StructureToPtr(infos[i], new IntPtr(mem.ToInt64() + i * each), false); }
-            swap = OnSwap; rateChanged = r => { if ((int)Math.Round(r) != Rate && r > 0) Error = "The device sample rate was changed."; };
+            swap = OnSwap; rateChanged = r => { if (r > 0 && !Driver.Near(r, Rate)) Error = "The device sample rate was changed."; };
             message = (what, value, p, q) => { if (what == 1) return value == 2 || value == 3 || value == 4 || value == 5 ? 1 : 0; if (what == 2) return 2; if (what == 3 || what == 4) { Error = "The ASIO device was reset."; return 1; } return what == 5 ? 1 : 0; };
             swapTime = (time, index, direct) => { OnSwap(index, direct); return IntPtr.Zero; };
             Calls calls = new Calls(); calls.swap = Marshal.GetFunctionPointerForDelegate(swap); calls.rate = Marshal.GetFunctionPointerForDelegate(rateChanged);

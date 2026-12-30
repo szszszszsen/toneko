@@ -124,8 +124,8 @@ fn tempo_parts(env: &[f64]) -> Vec<(f64, f64)> {
 }
 
 // ---------- 박자 위치와 마디 첫 박 ----------
-struct Change {
-    sums: Vec<Vec<f64>>, // 줄마다의 누적합
+pub struct Change {
+    pub sums: Vec<Vec<f64>>, // 줄마다의 누적합
     w: usize,
     cosine: bool,
 }
@@ -135,7 +135,7 @@ pub struct Sound {
     pub hits: Vec<(Vec<f64>, f64)>,
     pub fine: Vec<f64>,
     big_t: Vec<f64>,
-    changes: Vec<Change>,
+    pub changes: Vec<Change>,
     first: f64,
     pub dur: f64,
 }
@@ -299,6 +299,104 @@ pub fn seats(snd: &Sound, a: f64, z: f64, bpm: f64, opening: bool) -> ([f64; 16]
     (slot, score)
 }
 
+// 마디 첫 박을 곡 전체에서 다시 볼 때의 무게. 손으로 고친 34곡과 고치지 않은 323곡으로 맞췄다
+const OPENING: [f64; 3] = [0.7, 0.9, 0.6]; // 0초, 첫 소리, 파일 끝
+const FAR: f64 = 0.72; // 4마디 창의 경계
+const NEAR: f64 = 0.9; // 2마디 창의 경계
+const LAID: f64 = 0.75; // 8마디 간격(평균)
+const PEAK: f64 = 0.25; // 8마디 간격(꼭대기)
+const MARGIN: f64 = 0.7; // 이만큼은 더 나아야 자리를 옮긴다
+
+/// 16분음표 칸마다 앞뒤 1·2·4마디의 소리가 얼마나 다른지. sums: 줄마다의 누적합
+fn borders(sums: &[Vec<f64>], cosine: bool, t0: f64, step: f64, dur: f64) -> [Vec<f64>; 3] {
+    let most = sums[0].len() - 1;
+    let at = |t: f64| (t * SR as f64 / 512.0).round_ties_even().clamp(0.0, most as f64) as usize;
+    [1.0, 2.0, 4.0].map(|w| (0..((dur - t0) / step) as usize).map(|i| {
+        let (t, far) = (t0 + i as f64 * step, w * 16.0 * step);
+        if t - far <= -4.0 * step || t + far >= dur + 4.0 * step {
+            return 0.0;
+        }
+        let (a, b, c, d) = (at(t - far), at(t - 0.02), at(t + 0.02), at(t + far));
+        let (mut pq, mut pp, mut qq, mut gap) = (0.0, 0.0, 0.0, 0.0);
+        for s in sums {
+            let (p, q) = ((s[b] - s[a]) / b.saturating_sub(a).max(1) as f64, (s[d] - s[c]) / d.saturating_sub(c).max(1) as f64);
+            pq += p * q;
+            pp += p * p;
+            qq += q * q;
+            gap += (p - q) * (p - q);
+        }
+        if cosine { 1.0 - pq / (pp.sqrt() * qq.sqrt() + 1e-6) } else { (gap / sums.len() as f64).sqrt() }
+    }).collect())
+}
+/// 소리가 가장 크게 바뀌는 자리들(16곳까지)이 마디의 몇째 칸에 놓이는지. 칸마다 0~2
+fn votes(rows: &[&Vec<f64>]) -> [f64; 16] {
+    let tops: Vec<f64> = rows.iter().map(|r| num::max(r) + 1e-9).collect();
+    let v: Vec<f64> = (0..rows[0].len()).map(|i| rows.iter().zip(&tops).map(|(r, t)| r[i] / t).sum()).collect();
+    let (mut rest, mut out, floor) = (v.clone(), [0.0; 16], 0.35 * num::max(&v));
+    for _ in 0..16 {
+        let k = argmax(rest.iter().copied());
+        if rest[k] < floor {
+            break;
+        }
+        let a = k.saturating_sub(14);
+        out[(a + argmax(v[a..(k + 15).min(v.len())].iter().copied())) % 16] += 1.0;
+        let to = (k + 49).min(v.len());
+        rest[k.saturating_sub(48)..to].fill(0.0);
+    }
+    out.map(|n: f64| n.min(6.0) / 3.0)
+}
+fn spread(v: &[f64]) -> f64 {
+    let m = mean(v);
+    mean(&v.iter().map(|x| (x - m).powi(2)).collect::<Vec<_>>()).sqrt()
+}
+/// 박 자리의 경계 세기를 8마디(32박) 간격으로 모아, 마디 안 네 박 가운데 어디에서 큰지. tops: 앞뒤 두 마디에서 가장 큰 자리만
+fn eights(rows: &[&Vec<f64>], off: usize, tops: bool) -> [f64; 16] {
+    let mut x = [0.0; 32];
+    for r in rows {
+        let v: Vec<f64> = r.iter().skip(off).step_by(4).copied().collect();
+        let std = spread(&v) + 1e-9;
+        let v: Vec<f64> = (0..v.len()).map(|i| if tops && v[i] < num::max(&v[i.saturating_sub(8)..(i + 9).min(v.len())]) { 0.0 } else { v[i] / std }).collect();
+        for (k, x) in x.iter_mut().enumerate() {
+            *x += every(&v, k, 32);
+        }
+    }
+    let m: [f64; 4] = std::array::from_fn(|k| (0..8).map(|b| x[b * 4 + k]).fold(f64::NEG_INFINITY, f64::max));
+    let (mid, std) = (mean(&m), spread(&x) + 1e-9);
+    std::array::from_fn(|i| if i % 4 == off { (m[i / 4] - mid) / std } else { 0.0 })
+}
+/// 템포가 한결같은 곡의 마디 첫 박(was)을, 소리가 크게 바뀌는 자리가 8마디마다 온다는 것까지 넣어 다시 고른다.
+/// 곡의 시작과 끝에 맞는 자리는 조금 덜 믿는다. 뚜렷이 낫지 않으면 그대로 둔다
+fn reseat(snd: &Sound, bpm: f64, was: f64) -> f64 {
+    let step = 15.0 / bpm;
+    let (slot, old) = seats(snd, 0.0, snd.dur, bpm, true);
+    let pick = argmax(old);
+    let Some(mut score) = bar_scores(snd, slot[0], step, snd.dur) else { return was };
+    if was != slot[pick] {
+        return was;
+    }
+    let redo = |sums: &[Vec<f64>], f: &dyn Fn(&[f64]) -> Vec<f64>| -> Vec<Vec<f64>> { // 누적합을 풀어 줄마다 다듬고 다시 쌓는다
+        sums.iter().map(|s| {
+            let mut to = vec![0.0];
+            to.extend(cumsum(&f(&s.windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>())));
+            to
+        }).collect()
+    };
+    let even = |v: &[f64]| { let (m, s) = (mean(v), spread(v) + 1e-3); v.iter().map(|x| (x - m) / s).collect() };
+    let soft = |v: &[f64]| v.iter().map(|x| x.max(0.0).ln_1p()).collect();
+    let look = |k: usize, cosine: bool| borders(&redo(&snd.changes[k].sums, if cosine { &soft } else { &even }), cosine, slot[0], step, snd.dur);
+    let (tint, chroma, bass) = (look(5, false), look(0, true), look(3, true));
+    let (far, near2) = (votes(&[&tint[2], &chroma[2], &bass[2]]), votes(&[&tint[1], &bass[1]]));
+    let (laid, peak) = (eights(&[&tint[0], &bass[0]], pick % 4, false), eights(&[&tint[0]], pick % 4, true));
+    let bar = 16.0 * step;
+    for (i, s) in score.iter_mut().enumerate() {
+        let near = |x: f64, w: f64| (-(((slot[i] - x + bar / 2.0).rem_euclid(bar) - bar / 2.0) / w).powi(2)).exp();
+        *s += OPENING[0] * 4.0 * near(0.0, 0.01) + OPENING[1] * (1.5 * near(snd.first, 0.015) + near(snd.first, 0.035)) + OPENING[2] * 4.0 * near(snd.dur, 0.008);
+        *s += FAR * far[i] + NEAR * near2[i] + LAID * laid[i] + PEAK * peak[i];
+    }
+    let new = argmax(score);
+    if score[new] - score[pick] > MARGIN { slot[new] } else { was }
+}
+
 /// 고정된 격자에 실제 타격이 맞는 정도. 1에 가까우면 기계적인 박자, 낮으면 사람이 연주한 박자
 fn steadiness(snd: &Sound, parts: &[Part]) -> f64 {
     let (mut got, mut want) = (0.0, 0.0);
@@ -395,7 +493,11 @@ pub fn track(x: &[f32], asked: &Asked) -> Result<Found, Quit> {
     crate::analyze::check(asked)?;
     Ok(match turns::follow(&snd, &parts, &beats) { // 구간 몇 개로 다 말할 수 없는 변속. 없으면 위의 결과 그대로다
         Some(b) => (b, false, main, true),
-        None => (beats, parts.len() == 1, main, false),
+        None if parts.len() == 1 => {
+            let (a, z, bpm, t0) = parts[0];
+            (lay_beats(&[(a, z, bpm, reseat(&snd, bpm, t0))]), true, main, false)
+        }
+        None => (beats, false, main, false),
     })
 }
 

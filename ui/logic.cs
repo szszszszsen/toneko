@@ -75,7 +75,7 @@ partial class Full {
     string pulse = "beat"; bool beatTail = true, beatGlow = true, follow = true, prefetch = true; double specLo = 20, specHi = 20000;
 
     // ---------- 소리. 엔진에 명령을 보내고, 돌아온 위치를 시계로 이어 지금 들리는 시점을 안다 ----------
-    bool paused = true, ended, alive, started; int key, seq = -1, busy; string aId, aError, aNote; double aPos, aAt; Task line = Task.FromResult(0); Dictionary<string, J> want = new Dictionary<string, J>();
+    bool paused = true, ended, alive, started; double staysAt; /* ASIO 장치가 지금 도는 샘플레이트. 곡을 여기에 맞춘다 */ int key, seq = -1, busy; string aId, aError, aNote; double aPos, aAt; Task line = Task.FromResult(0); Dictionary<string, J> want = new Dictionary<string, J>();
     double Cur { get { return paused || !alive ? aPos : aPos + (Ms() - aAt) / 1000; } }
     void SetPos(double t) { aPos = t; aAt = Ms(); }
     async Task<J> Send(Func<J> body) {
@@ -92,7 +92,7 @@ partial class Full {
     void OnPlay() { started = true; if (levOver) LevReset(); SyncTitle(); Wake(); }
     void OnPause() { SyncTitle(); Wake(); settle = Ms() + 4000; }   // 미터가 내려앉을 때까지 움직이는 층만 그린다
     void Take(J st) {
-        int k = (int)st.N("key"); bool moved = k != key, wasPaused = paused, wasEnded = ended; string wasError = aError; seq = (int)st.N("seq"); key = k; aId = st.S("id"); aError = st.S("error"); if (st.S("note") != "" && st.S("note") != aNote) Toast(st.S("note"), 8000); aNote = st.S("note"); if (k == 0) return; if (moved) HandOver();
+        int k = (int)st.N("key"); bool moved = k != key, wasPaused = paused, wasEnded = ended; string wasError = aError; seq = (int)st.N("seq"); key = k; aId = st.S("id"); aError = st.S("error"); if (st.S("note") != "" && st.S("note") != aNote) Toast(st.S("note"), 8000); if (aNote != st.S("note") || staysAt != st.N("held")) Wake(); aNote = st.S("note"); staysAt = st.N("held"); if (k == 0) return; if (moved) HandOver();
         bool live_ = st.B("live"); double pos = st.N("pos"), off = pos - Cur; if (live_ && loading == null && aId == songId) dead.Clear(); SetPos(moved || !live_ || !alive || paused || Math.Abs(off) > 0.05 ? pos : Cur + off * 0.2);
         paused = !st.B("playing"); alive = live_; ended = st.B("ended"); if (moved && st.B("auto")) Went(aId); if (wasPaused != paused) { if (paused) OnPause(); else OnPlay(); }
         if (ended && !wasEnded) { Hear(); SyncTitle(); Wake(); Next(true); } if (aError != "" && (aError != wasError || moved)) Broke(aError, aId, st.B("unreadable")); Hear(); Plan(); ShowKeys();
@@ -107,6 +107,8 @@ partial class Full {
 
     // 미터가 쓸 소리. 들리기 전에 미리 받아 두었다가, 지금 들리는 표본이 끝에 오게 꺼낸다. 음량 조절 전 신호다
     const int TAPE = 1 << 20; short[] tape = new short[TAPE * 2]; int tapeKey, tapeRate = 48000; long tapeFrom, tapeTo; bool pulling; double pullAt;
+    // 리미터나 클리퍼가 줄인 양. DSP 화면의 LessRow가 보일 때만 부른다
+    async Task TakeLess() { lessAsk = true; try { var b = await Take("/api/cut"); double v; if (b != null && double.TryParse(System.Text.Encoding.ASCII.GetString(b), System.Globalization.NumberStyles.Float, inv, out v)) { lessNow = Math.Max(lessNow, v); if (v >= lessTop) { lessTop = v; lessTopAt = Ms(); } } } finally { lessAsk = false; } }
     async Task Pull() {
         int k = key; pulling = true;
         try {
@@ -365,7 +367,7 @@ partial class Full {
     void MoveCursor(double k, bool shift) { if (songs.Count == 0) return; int i = cursor == null ? -1 : At(cursor); Select(songs[(int)Clamp(i < 0 ? 0 : i + k, 0, songs.Count - 1)].id, shift); }
     protected override bool ProcessCmdKey(ref Message m, Keys k) {
         if (moving != null && moving.on && (k & Keys.KeyCode) == Keys.ControlKey) { moving.copy = true; TrackDrag(); return true; } string c = Combo(k, ((long)m.LParam & 1L << 24) != 0); if (c == "") return false; bool again = ((long)m.LParam & 1L << 30) != 0, shift = (k & Keys.Shift) != 0; lastKey = true; HideTip(); Wake();
-        if (sizing >= 0 && c == "Escape") { dragging = null; EndSizing(false); return true; } if (moving != null && moving.on || boxing != null && boxing.on) { if (c == "Escape") { if (boxing != null) sel = new HashSet<string>(boxing.keep); EndDrag(); } return true; } if (c == "Alt+F4") return base.ProcessCmdKey(ref m, k);
+        if (cutting >= 0 && c == "Escape") { dragging = null; EndCut(false); return true; } if (sizing >= 0 && c == "Escape") { dragging = null; EndSizing(false); return true; } if (moving != null && moving.on || boxing != null && boxing.on) { if (c == "Escape") { if (boxing != null) sel = new HashSet<string>(boxing.keep); EndDrag(); } return true; } if (c == "Alt+F4") return base.ProcessCmdKey(ref m, k);
         if (waiting == null && menus.Count > 0) return MenuKey(c); if (dlg != null) { if (again && c != "Tab" && c != "Shift+Tab" && Typing == null && !c.Contains("Arrow")) return true; return DlgKey(c, k); }
         if (seekOn) { if (SeekKey(c, k)) return true; if (!c.StartsWith("Ctrl+")) return BarKey(c); } else if (barOn >= 0 && BarKey(c)) return true; double page = Math.Floor(LH / ROW);
         string id = ACT.Keys.FirstOrDefault(a => KeyOf(a) == c) ?? (c == "Ctrl+Y" ? "redo" : c == "Ctrl+F4" ? "removeList" : null); if (id != null) { if (again && !REPEAT.Contains(id)) return true; if (press.ContainsKey(id)) press[id] = 1; ACT[id].fn(); return true; }
@@ -385,7 +387,7 @@ partial class Full {
         switch (name) {
             case "File": return new List<MI> { M("open"), SEP, M("addFiles"), M("addFolder"), SEP, M("newList"), M("loadList"), M("saveList", none), SEP, M("Exit", Close) };
             case "Edit": return new List<MI> { M("undo", undo.Count == 0), M("redo", redo.Count == 0), SEP, M("cut", sel.Count == 0), M("copy", sel.Count == 0), M("paste", copied.Count == 0), M("remove", sel.Count == 0), M("Clear", () => Forget(RemoveSongs(new HashSet<string>(Full_().Select(s => s.id)))), none), M("selectAll", none), M("Sort", null, none, false, SortItems), M("search"), SEP, M("Remove duplicates", RemoveDuplicates, none), M("Remove dead items", () => Forget(RemoveDead()), none) };
-            case "View": return new List<MI> { M("Theme", null, false, false, () => new[] { "Basic", "Special" }.Select((n, i) => M(n, null, false, i == 0 == (K == 0), () => THEMES.Where(p => (p.Value.Split('|')[1] == "") == (i == 0)).Select(p => M(p.Value.Split('|')[0], () => Setting("theme", p.Key), false, p.Key == theme)).ToList())).ToList()), SEP, M("fullscreen"), M("onTop", false, set.B("onTop")) };
+            case "View": return new List<MI> { M("Theme", null, false, false, () => new[] { "Basic", "Special" }.Select((n, i) => M(n, null, false, i == 0 == (K == 0), () => THEMES.Where(p => (p.Value.Split('|')[1] == "") == (i == 0)).Select(p => M(p.Value.Split('|')[0], () => Setting("theme", p.Key), false, p.Key == theme)).ToList())).ToList()), SEP, M("Reset section sizes", ResetCuts, !Cut_), SEP, M("fullscreen"), M("onTop", false, set.B("onTop")) };
             case "Playback": return new List<MI> { M("toggle"), M("stop", D == null), M("prev"), M("next"), SEP, M("Order", null, false, false, () => MODES.Select((m, i) => M(MODEN[i], () => SetMode(m), false, m == mode)).ToList()), M("stopAfter", false, stopAfter), M("Cursor follows playback", () => Setting("follow", !follow), false, follow), SEP, M("Beat correction", null, false, D != null && D.isFix, BeatItems), SEP, M("queue", sel.Count == 0), M("Clear queue (" + queue.Count + ")", () => { queue.Clear(); planned = null; }, queue.Count == 0) };
             case "Settings": return TABS.Select(t => M(t[1], () => OpenPrefs(t[0]))).ToList();
             default: var help = new List<MI> { M("Controls and shortcuts", () => OpenPrefs("keys")), M("About", About) }; if (Newer != null) { help.Insert(0, M("Download " + Newer, () => Answer(true))); help.Insert(1, SEP); } return help;

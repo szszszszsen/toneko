@@ -111,14 +111,35 @@ unsafe partial class Full : Form {
         int p = 0; for (int m = 1; m < 3; m++) if (fit(m) >= fit(p) - 1e-9) p = m; place = MN[p]; scale = fit(p);
         double w = MS[p][0], h = MS[p][1], EX = W / scale - w - 2 * EDGE, EY = H / scale - (h - TOP) - 2 * EDGE, end = h + EY; bool tall = p == 2;
         ox = (EDGE - GL) * scale; oy = (EDGE - TOP) * scale; LB = p == 0 ? EY : p == 1 ? -110 + EY * 0.6 : 80 + EY * 0.6;
-        double most = (336 + LB / 2) / 274, lx = Math.Min(EX * (tall ? 0.45 : 0.28), 540 * (most - 1)), lend = p == 0 ? Math.Min(70, EY * 0.5) : 0;
-        LW = 540 + lx + lend; LR = GL + LW; rx = GL + LW / 2; ry = 483 + LB / 2; rk = Math.Min(LW / 540, most); GM = LR + 60; double mx_ = (EX - lx) * 0.45;
-        if (tall) { GR = GM; GE = MR = GM + 640 + EX - lx; } else { MR = GM + 520 + mx_; GR = MR + 46; GE = GL + w + EX; }
-        MID = new double[5]; for (int i = 0; i < 5; i++) MID[i] = GM + i * (MR - GM) / 5; BW = (GE - GR - 36 - 3 * GAP + 1) / 3; SUB = new double[3]; for (int i = 0; i < 3; i++) SUB[i] = GR + i * (BW + GAP);
-        double more = end - (tall ? h : 1058); R1 = Math.Floor(more * (tall ? 0.3 : 0.4) / 24) * 24; RM = tall ? more * 0.2 : R1; PT = tall ? 44 : 0; MT = tall ? 444 + R1 : 0; NX = GR; NY = PT; BH = 150 + RM; SY = tall ? 924 + R1 + RM : 480 + R1;
-        if (p != 1) { ry = (tall ? 80 + MT : SY) - 4.8; rk = Math.Min(rk, (ry - 147) / 274); }
-        double left = more - R1 - (tall ? RM : 0), R2 = left * 0.5; SH = 176 + R2; RANGEX = tall ? GE - 169 : GR; DX = p == 0 ? GR : GM; DE = GE; DT = SY + 312 + R2; DH = end - DT - 84;
-        if (p == 0) { QX = GM; QW = MR - GM; QT = DT; } else { QX = GL; QW = LW; QT = 1116 + LB; } QG = (end - QT - 66) / 5; LX = GM; LY = 120 + PT; LWD = MR - GM; LH = 240 + R1;
+        double most = (336 + LB / 2) / 274, lx = Math.Min(EX * (tall ? 0.45 : 0.28), 540 * (most - 1)), lend = p == 0 ? Math.Min(70, EY * 0.5) : 0; var c = Cuts();
+        LW = 540 + lx + lend; double g0 = GL + LW + 60, right = tall ? g0 + 640 + EX - lx : GL + w + EX; if (p > 0) { LB += c[5] = Clamp(c[5], Math.Min(0, -220 - LB), Math.Max(0, end - 1342 - LB)); most = (336 + LB / 2) / 274; }
+        LW += c[0] = Clamp(c[0], Math.Min(0, 480 - LW), Math.Max(0, right - (tall ? 560 : 986) - g0));
+        LR = GL + LW; rx = GL + LW / 2; ry = 483 + LB / 2; rk = Math.Min(LW / 540, most); GM = LR + 60; double mx_ = (EX - lx) * 0.45, mid = 0, low = 0;
+        if (tall) { GR = GM; GE = MR = right; } else { double m0 = g0 + 520 + mx_; GE = right; MR = m0 + (c[1] = Clamp(c[1], GM + 440 - m0, GE - 546 - m0)); low = m0 + (c[6] = Clamp(c[6], GM + 440 - m0, GE - 446 - m0)); mid = Math.Max(m0, GM + 520); GR = MR + 46; }
+        MID = new double[5]; for (int i = 0; i < 5; i++) MID[i] = GM + i * (MR - GM) / 5; SPECX = tall ? MID[4] : GM + 4 * (mid - GM) / 5; BW = (GE - GR - 36 - 3 * GAP + 1) / 3; SUB = new double[3]; for (int i = 0; i < 3; i++) SUB[i] = GR + i * (BW + GAP);
+        double more = end - (tall ? h : 1058); R1 = Math.Floor(more * (tall ? 0.3 : 0.4) / 24) * 24; RM = tall ? more * 0.2 : R1; PT = tall ? 44 : 0; MT = tall ? 444 + R1 : 0; NX = GR; NY = PT; SY = tall ? 924 + R1 + RM : 480 + R1;
+        if (p != 1) { ry = (tall ? 80 + MT : SY) - 4.8; if (tall && c[5] < 0) ry = Math.Min(ry, 483 + LB / 2); rk = Math.Min(rk, (ry - 147) / 274); }
+        double left = more - R1 - (tall ? RM : 0), R2 = left * 0.5; SH = 176 + R2; RANGEX = tall ? GE - 169 : mid + 46; DE = GE; DT = SY + 312 + R2;
+        Func<double, double, double, double> rows = (v, lo, hi) => Clamp(Math.Round(v / 24) * 24, Math.Ceiling(lo / 24) * 24, Math.Floor(hi / 24) * 24);   // 목록에 줄이 잘려 보이지 않게 한 줄 높이씩
+        if (tall) { c[2] = rows(c[2], -72 - R1, RM + 48); R1 += c[2]; RM -= c[2]; MT = 444 + R1; c[3] = Clamp(c[3], -48 - RM, SH - 120); RM += c[3]; SY += c[3]; SH -= c[3]; } else { c[2] = rows(c[2], -48 - R1, SH - 120); R1 += c[2]; RM = R1; SY += c[2]; SH -= c[2]; }
+        c[4] = Clamp(c[4], 120 - SH, end - 226 - DT); SH += c[4]; DT += c[4]; BH = 150 + RM; DH = end - DT - 84; DX = p == 0 ? low + 46 : GM; FOOT = end + 17.5; cutNow = c;
+        if (p == 0) { QX = GM; QW = low - GM; QT = DT; } else { QX = GL; QW = LW; QT = 1116 + LB; } QG = (end - QT - 66) / 5; LX = GM; LY = 120 + PT; LWD = MR - GM; LH = 240 + R1;
+    }
+    // ---------- 섹션 크기. 섹션 사이의 틈을 끌어 옮긴 만큼을 창 모양마다 따로 적어 둔다 ----------
+    double SPECX, FOOT, cutFrom, cutWas; double[] cutNow; int cutting = -1; string cutOld; bool cutDirty;   // 0 왼쪽 열, 1 PLAYLIST|METER, 2 PLAYLIST 아래, 3 METER 아래(tall), 4 SPECTROGRAM 아래, 5 재생 버튼 아래, 6 METADATA|DOTS
+    double[] Cuts() { var c = new double[7]; string s = Recall("cut_" + place); if (s != null) { var v = s.Split(','); double q; for (int i = 0; i < 7 && i < v.Length; i++) if (double.TryParse(v[i], NumberStyles.Float, inv, out q) && Math.Abs(q) < 1e5) c[i] = q; } return c; }
+    bool Cut_ { get { return new[] { "wide", "mid", "tall" }.Any(p => !string.IsNullOrEmpty(Recall("cut_" + p))); } }
+    void PutCut(int k, double v) { var c = Cuts(); c[k] = Math.Round(v * 10) / 10; keepsake["cut_" + place] = c.All(q => q == 0) ? "" : string.Join(",", c.Select(q => q.ToString(inv))); cutDirty = dirty = true; }
+    void SaveCuts() { string k = "cut_" + place, v = Recall(k) ?? ""; keepsake[k] = null; Remember(k, v); }
+    void Resize_() { try { Sized(); } catch (COMException x) { if (!Gone(x.ErrorCode)) throw; lost = dirty = true; } }
+    void DragCut(int k, double at) { if (cutting < 0) { cutting = k; cutFrom = at; cutWas = cutNow[k]; cutOld = Recall("cut_" + place); } double v = cutWas + at - cutFrom; if (at == cutFrom && cutNow[k] == cutWas) return; double was = cutNow[k]; if (k == 2 && Math.Round(v / 24) * 24 == was) return; PutCut(k, v); }
+    void EndCut(bool ok) { if (cutting < 0) return; int k = cutting; cutting = -1; if (cutDirty) { cutDirty = false; Resize_(); } if (!ok) { keepsake["cut_" + place] = cutOld ?? ""; Resize_(); } else if (Recall("cut_" + place) != cutOld) { PutCut(k, cutNow[k]); SaveCuts(); } if (light) cutDirty = true; tidy = dirty = true; }
+    void ResetCuts() { foreach (var p in new[] { "wide", "mid", "tall" }) if (!string.IsNullOrEmpty(Recall("cut_" + p))) Remember("cut_" + p, ""); Resize_(); Wake(); }
+    void DrawCuts() {
+        bool tall = place == "tall", free = dragging == null && moving == null && boxing == null && menus.Count == 0 && dlg == null; Action<int, bool, double, double, double> bar = (k, up, at, a, z) => {
+            var h = up ? Hit_(at - 7, a, 14, z - a, (x, y) => DragCut(k, x), true) : Hit_(a, at - 7, z - a, 14, (x, y) => DragCut(k, y), true); h.cut = k; h.up = up; h.tip = "cut"; if (cutting >= 0 ? cutting != k : !free || Under(mx, my) != h) return;
+            if (up) Line(at, a + 10, at, z - 10, Ink("sd"), 2); else Line(a + 10, at, z - 10, at, Ink("sd"), 2); };
+        bar(0, true, LR + 30, 60, FOOT); if (!tall) bar(1, true, MR + 23, 60, 440 + R1); bar(2, false, 450 + PT + R1, GM - 18, GE + 18); if (tall) bar(3, false, SY - 30, GM - 18, GE + 18); bar(4, false, DT - 29, GM - 18, GE + 18); if (place == "wide") bar(6, true, DX - 23, DT - 20, FOOT); else bar(5, false, 1087 + LB, GL - 18, LR + 18);
     }
     double XL { get { return GM + 48; } } double Y0 { get { return SY + 18; } } double PX { get { return XL + (GE - XL) * 0.297; } } double YS { get { return Y0 + SH + 38; } }
     double Fy(double f) { double a = Math.Log10(specLo / 20) / 3, z = Math.Log10(specHi / 20) / 3; return Y0 + SH * (1 - (Math.Log10(f / 20) / 3 - a) / (z - a)); } bool Seen(double f) { return f > specLo * 1.1 && f < specHi * 0.95; }
@@ -136,12 +157,13 @@ unsafe partial class Full : Form {
     IntPtr Pen(int cap, int join) { var s = new Style { start = cap, end = cap, dash = cap, join = join, miter = 10 }; IntPtr r; V.Ok(V.F<MkStyle>(fac, 11)(fac, ref s, null, 0, out r)); return r; }
     // 그래픽 드라이버가 다시 시작되면 그때까지 만든 그림이 모두 무효가 된다. 화면을 새로 만들어 이어 간다
     bool lost; static bool Gone(int hr) { return hr == unchecked((int)0x8899000C) || hr == unchecked((int)0x88990011) || hr == unchecked((int)0x887A0005) || hr == unchecked((int)0x887A0006) || hr == unchecked((int)0x887A0007) || hr == unchecked((int)0x887A0020) || hr == unchecked((int)0x887A0026); }
-    void Rebuild() { isStill = live = false; foreach (var q in tiles.Values) Marshal.Release(q); tiles.Clear(); Drop(ref context); Drop(ref brush); Drop(ref win); Target(); Sized(); lost = false; }
+    void Rebuild() { isStill = live = false; foreach (var q in tiles.Values) Marshal.Release(q); tiles.Clear(); Drop(ref context); Drop(ref brush); Drop(ref win); Target(); lightW = -1; Sized(); lost = false; }
     double trimAt = 1e18; delegate void GetDev(IntPtr o, out IntPtr d); delegate void ClearRes(IntPtr o, uint ms);
     void Trim(uint ms) { trimAt = 1e18; IntPtr c = Context(win), d; if (c == IntPtr.Zero) return; V.F<GetDev>(c, 73)(c, out d); if (d == IntPtr.Zero) return; V.F<ClearRes>(d, 7)(d, ms); Marshal.Release(d); }   // 크기나 테마가 바뀐 뒤 더는 쓰지 않는 그래픽 메모리를 돌려준다
     void Drop(ref IntPtr p) { if (p != IntPtr.Zero) Marshal.Release(p); p = IntPtr.Zero; }
     void Sized() {
-        W = ClientSize.Width; H = ClientSize.Height; Layout_(); var z = new Size((int)W, (int)H); V.Ok(V.F<Resz>(win, 58)(win, ref z)); dirty = true; trimAt = Ms() + 1500;
+        W = ClientSize.Width; H = ClientSize.Height; light = cutting >= 0 && W == lightW && H == lightH; lightW = W; lightH = H; Layout_(); var z = new Size((int)W, (int)H); V.Ok(V.F<Resz>(win, 58)(win, ref z)); dirty = true; trimAt = Ms() + 1500;
+        if (light) { DropStage(); Drop(ref fadeBrush); foreach (var k in kept.Values) { Marshal.Release(k.bmp); Marshal.Release(k.rt); } kept.Clear(); foreach (var k in grads.Values) Marshal.Release(k); grads.Clear(); FadeBrush(); return; }
         Drop(ref stillBmp); Drop(ref still); Drop(ref cloud); DropSofts(); Drop(ref rimBrush); Drop(ref grooveBrush); Drop(ref tailBrush); Drop(ref inkBrush); Drop(ref glowBrush); DropStage(); Drop(ref coverBrush); Drop(ref fadeBrush); foreach (var k in kept.Values) { Marshal.Release(k.bmp); Marshal.Release(k.rt); } kept.Clear(); foreach (var k in grads.Values) Marshal.Release(k); grads.Clear();
         V.Ok(V.F<MkCompat>(win, 12)(win, null, null, null, 0, out still)); V.Ok(V.F<MkOut>(still, 57)(still, out stillBmp));
         string line = S("c_line"), ink = S("c_ink"), gray = S("c_gray"); Func<string, string, double, double[]> tone = (p, q, v) => Mix(Rgb(p), Rgb(q), v);
@@ -149,7 +171,10 @@ unsafe partial class Full : Form {
         rimBrush = Conic(300, -1.15, new[] { 0, 0.05, 0.2, 0.36, 0.5, 0.62, 0.8, 0.95, 1 }, new[] { lit, lit, low, L, lit, L, low, lit, lit }, null); grooveBrush = Conic(480, -1.15, new[] { 0, 0.1, 0.4, 0.5, 0.6, 0.9, 1 }, new[] { p1, p2, p2, p1, p2, p2, p1 }, null);
         if (K == RESPECT) inkBrush = Conic(490, -PI / 2, new[] { 0, 0.25, 0.5, 0.75, 1 }, new[] { Rgb("#ffd21f"), Rgb("#ffa83a"), Rgb("#ff7f86"), Rgb("#ffa83a"), Rgb("#ffd21f") }, null);   // 노랑에서 분홍으로 물드는 고리
         else { if (K == DIVE) inkBrush = Conic(780, 0, RAINAT, RAIN, null); var at = new double[10]; var col = new double[10][]; var al = new double[10]; for (int i = 0; i <= 8; i++) { at[i] = 0.3 * i / 8; col[i] = Mix(hue(HALOK[K]), hue(BEATINK[K]), i / 8.0); al[i] = (i / 8.0) * (i / 8.0); } at[9] = 1; col[9] = col[8]; al[9] = 1; tailBrush = Conic(490, 0, at, col, al); }
-        CoverBrush();
+        CoverBrush(); FadeBrush();
+    }
+    bool light, tidy; double lightW, lightH;   // 섹션 틈을 끄는 중. 창 크기는 그대로이므로 남겨 둔 것을 다시 쓴다
+    void FadeBrush() {
         var bg = Rgb(S("c_bg")); var st = stackalloc Stop[2]; st[0] = new Stop { at = 0, c = new F4(bg[0] / 255, bg[1] / 255, bg[2] / 255, 0x9e / 255.0) }; st[1] = new Stop { at = 1, c = new F4(bg[0] / 255, bg[1] / 255, bg[2] / 255, 0) };
         IntPtr sc; V.Ok(V.F<MkStops>(win, 9)(win, st, 2, 0, 0, out sc)); double step = 5.95 * Clamp(DH / 182, 0.85, 1.4); var lp = new Two { a = new F2(DE - 4 - Math.Floor((DE - DX) / step) * step, 0), b = new F2(DE - 4, 0) }; V.Ok(V.F<MkLinear>(win, 10)(win, ref lp, null, sc, out fadeBrush)); Marshal.Release(sc);
     }
@@ -562,7 +587,7 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
             if (on && peak > 0 && Seen(peak)) { double y = Fy(peak); Fill(p => { p.M(XL, y); p.L(XL - 7, y - 4.5); p.L(XL - 7, y + 4.5); }, Ink("teal")); Dot(PX, y, 4.5, Ink("teal")); }
         }
         bool pk = on && peak > 0; string range = Hz_(specLo) + " – " + Hz_(specHi); string[] row = { "BASS", pk && bass > 0 ? Note(bass) : "—", "BRIGHT", pk ? Freq(bright) : "—", "LOUDEST", pk ? Freq(peak) : "—", "PITCH", pk ? Note(peak) : "—" };
-        if (place == "tall") { var all = new List<string>(row); all.Add("RANGE"); all.Add(range); Stats(GM, RANGEX, YS, all.ToArray()); } else { Stats(GM, MID[4], YS, row); Stat("RANGE", range, RANGEX, YS); }
+        if (place == "tall") { var all = new List<string>(row); all.Add("RANGE"); all.Add(range); Stats(GM, RANGEX, YS, all.ToArray()); } else { Stats(GM, SPECX, YS, row); Stat("RANGE", range, RANGEX, YS); }
     }
     static readonly string[] PITCH = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
     static string Note(double f) { int m = (int)Math.Floor(69 + 12 * Math.Log(f / 440, 2) + 0.5); return PITCH[m % 12] + (m / 12 - 1); }
@@ -655,7 +680,7 @@ static double Db(double v, int i) { return v / 255 * 75 - 85 - 3 * Math.Log(HZ(i
             case "mute": Solid(c, -9, -3, -5.5, -3, -1, -7, -1, 7, -5.5, 3, -9, 3); Way_(c, w => { if (volume <= 0) { w.M(3.5, -3.5); w.L(10, 3.5); w.M(10, -3.5); w.L(3.5, 3.5); } else { w.Arc(0, 0, 5.5, -0.8, 0.8); if (volume > 50) { w.End(false); w.Arc(0, 0, 9.5, -0.8, 0.8); } } }); break;
         }
     }
-    class Hit { public double x, y, w, h; public Action<double, double> fn; public bool drag, off, edge; public string id, tip; } List<Hit> hits = new List<Hit>();
+    class Hit { public double x, y, w, h; public Action<double, double> fn; public bool drag, off, edge, up; public int cut = -1; public string id, tip; } List<Hit> hits = new List<Hit>();
     Hit Hit_(double x, double y, double w, double h, Action<double, double> fn, bool drag = false) { var t = new Hit { x = x, y = y, w = w, h = h, fn = fn, drag = drag }; if (isStill) hits.Add(t); return t; }
     Hit Under(double x, double y) { return hits.FindLast(h => x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h); }
     Dictionary<string, double> press = new Dictionary<string, double>(); string held;   // 버튼별 눌린 정도. 누르면 바로 들어가고 떼면 부드럽게 돌아온다
@@ -688,7 +713,9 @@ static double Db(double v, int i) { return v / 255 * 75 - 85 - 3 * Math.Log(HZ(i
         Button("toggle", 84, cy, Toggle, "ink", false, 20, true, paused ? "play" : "pause"); key("stop", 136); key("prev", 182); key("next", 228); if (K == 0) Line(262, 966 + LB, 262, 988 + LB, Ink("line"), 1.4); key("addFiles", 296); key("addFolder", 342); if (K == 0) Line(376, 966 + LB, 376, 988 + LB, Ink("line"), 1.4); Button("mute", 410, cy, Mute);
         double vx = 445 + volume * vw / 100; Line(440, cy, LR, cy, Ink("line"), 2); Line(440, cy, vx, cy, Ink(K > 0 ? "pink" : "ink"), 3); Fader(vx, cy); Hit_(436, 960 + LB, vw + 18, 34, (a, b) => SetVolume((a - 445) / vw * 100), true).tip = "volume"; if (D != null) Hit_(60, 1040 + LB, LW + 8, 28, (a, b) => Seek((a - GL) / LW * dur), true);
         var s = Song_; if (message != "") Txt(Fit(message, LW, 14), GL, 1024 + LB, 14, Ink("mark"));
-        else if (s != null) { string title = Fit(s.title, LW - 150, 14, 0), by_ = ""; double tw = Wide0(title, 14), room = LW - 150 - tw, dash = Wide0(" - ", 14), at = GL, y = 1024 + LB; if (s.artist != "" && room > 60) { by_ = Fit(s.artist, room - dash, 14, 0); double bw = Wide0(by_, 14); at += bw + dash; if (K == 0) Txt(by_ + " - ", GL, y, 14, Ink("ink")); else { Txt(by_, GL, y, 14, Ink("ink"), false, 0, 0, -1, 1, bw); Txt("-", (GL + Math.Min(bw, Wide(by_, 14)) + at) / 2, y, 14, Ink("ink"), false, 0, 1); } } Txt(title, at, y, 14, Ink("ink"), false, 0, 0, -1, 1, K > 0 ? tw : 0); }
+        else if (s != null) {
+            double wide = LW - 150; if (!string.IsNullOrEmpty(aNote)) { const string OTHER = "WINDOWS OUTPUT"; double r = LR - Math.Max(100, Wide(Fmt(dur) + " / " + Fmt(dur), 14)) - 14, w = Wide(OTHER, 12, false, 1); Txt(OTHER, r, 1024 + LB, 12, Ink("mark"), false, 1, 2); wide = r - w - 16 - GL; }   // 고른 장치 대신 Windows 기본 출력으로 나가는 중
+            string title = Fit(s.title, wide, 14, 0), by_ = ""; double tw = Wide0(title, 14), room = wide - tw, dash = Wide0(" - ", 14), at = GL, y = 1024 + LB; if (s.artist != "" && room > 60) { by_ = Fit(s.artist, room - dash, 14, 0); double bw = Wide0(by_, 14); at += bw + dash; if (K == 0) Txt(by_ + " - ", GL, y, 14, Ink("ink")); else { Txt(by_, GL, y, 14, Ink("ink"), false, 0, 0, -1, 1, bw); Txt("-", (GL + Math.Min(bw, Wide(by_, 14)) + at) / 2, y, 14, Ink("ink"), false, 0, 1); } } Txt(title, at, y, 14, Ink("ink"), false, 0, 0, -1, 1, K > 0 ? tw : 0); }
         else if (lib.Count == 0 && booted > 0) Txt("Drop music files or folders into this window", GL, 1024 + LB, 14, Ink("mark")); Line(GL, by, LR, by, Ink("line"), 2);
     }
     double[] headX = new double[7]; double headY, headH; int headOn = -1;
@@ -729,15 +756,15 @@ static double Db(double v, int i) { return v / 255 * 75 - 85 - 3 * Math.Log(HZ(i
         if (menus.Count > 0) { int l = MenuAt(ux, uy); if (l >= 0) { int i = ItemAt(menus[l], ux, uy); if (i != menus[l].on || menus.Count == l + 1 && i >= 0 && menus[l].items[i].sub != null) { menus[l].on = i; OpenSub(l); } } int hd = HeadAt(ux, uy); if (headOn >= 0 && hd >= 0 && hd != headOn) OpenHead(hd); }
         if (dlg != null) { var w = menus.Count > 0 || dragging != null ? null : WidAt(ux, uy); Cursor = MenuAt(ux, uy) >= 0 || w != null && (w.kind == 'b' || w.kind == 'l') ? Cursors.Hand : w != null && w.kind == 'i' ? Cursors.IBeam : Cursors.Default; return; }
         if (OnNews && dragging == null && moving == null && boxing == null) { Hover(null); Cursor = menus.Count == 0 && WidAt(ux, uy) != null ? Cursors.Hand : Cursors.Default; return; }
-        var h = menus.Count > 0 || InList(mx, my) ? null : Under(mx, my); Cursor = sizing >= 0 || h != null && h.edge ? Cursors.SizeWE : h != null && !h.off || MenuAt(ux, uy) >= 0 || HeadAt(ux, uy) >= 0 ? Cursors.Hand : InSeek(mx, my) ? Cursors.IBeam : Cursors.Default; Hover(dragging != null || moving != null || boxing != null || h == null ? null : h.tip);
+        var h = menus.Count > 0 || InList(mx, my) ? null : Under(mx, my); Cursor = cutting >= 0 && dragging != null ? cutting == 0 || cutting == 1 || cutting == 6 ? Cursors.SizeWE : Cursors.SizeNS : h != null && h.cut >= 0 && dragging == null ? h.up ? Cursors.SizeWE : Cursors.SizeNS : sizing >= 0 || h != null && h.edge ? Cursors.SizeWE : h != null && !h.off || MenuAt(ux, uy) >= 0 || HeadAt(ux, uy) >= 0 ? Cursors.Hand : InSeek(mx, my) ? Cursors.IBeam : Cursors.Default; Hover(dragging != null || moving != null || boxing != null || h == null ? null : h.tip);
     }
     void Up(MouseEventArgs e) {
         Point_(e); if (dragged != null) { dragged = null; return; } if (menuDown) { menuDown = false; int l = MenuAt(ux, uy); if (l >= 0 && e.Button == MouseButtons.Left) { menus[l].on = ItemAt(menus[l], ux, uy); if (menus[l].on >= 0) Choose(l); } return; }
         if (newsHeld != null) { if (e.Button == MouseButtons.Left) NewsUp_(); return; } if (dlg != null) { DlgUp(e); return; } if (e.Button == MouseButtons.Right) { if (InList(mx, my) && (ModifierKeys & (Keys.Shift | Keys.Control)) == 0) { int i = RowAt(my); ShowMenu(ux, uy, RowMenu(i >= 0 && i < songs.Count ? songs[i] : null), 0, 0); } else if (mx >= LX && mx <= LX + LWD && my >= 92 + PT && my <= 116 + PT) ShowMenu(ux, uy, ColumnItems(), 0, 0); return; } if (e.Button != MouseButtons.Left) return;
-        dragging = null; held = null; EndSizing(true); var m = moving; bool box = boxing != null; EndDrag(); var d = downHit; downHit = null; if (d != null && !d.drag) { var h = Under(mx, my); if (h != null && !h.drag && h.id == d.id && h.x == d.x) h.fn(mx, my); Wake(); return; }
+        dragging = null; held = null; EndSizing(true); EndCut(true); var m = moving; bool box = boxing != null; EndDrag(); var d = downHit; downHit = null; if (d != null && !d.drag) { var h = Under(mx, my); if (h != null && !h.drag && h.id == d.id && h.x == d.x) h.fn(mx, my); Wake(); return; }
         if (m == null) return; if (!m.on) { if (m.plain) Select(m.id); return; } if (m.to != null) { string to = m.to == "" ? null : m.to; var p = Picked(); BeginInvoke((Action)(() => Forget(SendTo(to, p, m.copy)))); return; } if (m.at >= 0) Reorder(m.at);
     }
-    void Twice(MouseEventArgs e) { if (e.Button != MouseButtons.Left) return; Point_(e); if (menuDown || dlg != null) return; if (!InList(mx, my)) { var h = Under(mx, my); if (h != null && h.edge) { dragging = null; sizing = -1; Setting("cols", null); } return; } int i = RowAt(my); if (i >= 0 && i < songs.Count && (ModifierKeys & (Keys.Shift | Keys.Control)) == 0) PlayRow(songs[i].id); }
+    void Twice(MouseEventArgs e) { if (e.Button != MouseButtons.Left) return; Point_(e); if (menuDown || dlg != null) return; if (!InList(mx, my)) { var h = Under(mx, my); if (h != null && h.cut >= 0) { dragging = null; cutting = -1; PutCut(h.cut, 0); SaveCuts(); Wake(); return; } if (h != null && h.edge) { dragging = null; sizing = -1; Setting("cols", null); } return; } int i = RowAt(my); if (i >= 0 && i < songs.Count && (ModifierKeys & (Keys.Shift | Keys.Control)) == 0) PlayRow(songs[i].id); }
     void Wheel_(MouseEventArgs e) { Point_(e); double d = -e.Delta / 120.0; HideTip(); int l = MenuAt(ux, uy); if (l >= 0) { var q = menus[l]; q.scroll = Clamp(q.scroll + d * 100, 0, Math.Max(0, q.all - InMenu(q))); return; } if (dlg != null) { if (menus.Count == 0 && dragging == null) dlg.scroll += d * 100; return; } if (InList(Math.Min(mx, LX + LWD), my) && mx > LX && mx < LX + LWD + 14) { scroll = Clamp(scroll + d * ROW * 3, 0, MaxScroll); if (boxing != null && boxing.on) { boxing.to = my + scroll; BoxPick(); } } else if (my > 950 + LB && my < 1000 + LB && mx > 385 && mx < LR + 12) SetVolume(volume - Math.Sign(d) * 4); }
     void BoxPick() { double a = Math.Min(boxing.y, boxing.to) - LY, z = Math.Max(boxing.y, boxing.to) - LY; sel = new HashSet<string>(boxing.keep); string first = null, last = null; for (int i = 0; i < songs.Count; i++) if ((i + 1) * ROW > a && i * ROW < z) { sel.Add(songs[i].id); first = first ?? songs[i].id; last = songs[i].id; } if (first != null) cursor = anchor = boxing.to < boxing.y ? first : last; }
     void TrackDrag() {   // 지금 커서 자리에 놓으면 어떻게 되는지 정한다
@@ -773,12 +800,12 @@ static double Db(double v, int i) { return v / 255 * 75 - 85 - 3 * Math.Log(HZ(i
     void Panels(double beat) { DrawBeat(beat); DrawPlaylist(); DrawMeter(); DrawSpec(); DrawDots(beat); DrawTransport(); }
     void Paint_() {
         double t = Ms(); if (message != "" && t > toastAt) { message = ""; dirty = true; } if (t < awake) dirty = true; T = D == null ? 0 : Clamp(Cur, 0, dur); double beat = Ready ? Math.Min(BeatAt(T), beats.Length - 1.001) : 0; DragScroll();
-        if (dirty) { dirty = false; hits.Clear(); isStill = true; live = false; rt = still; V.F<Do0>(rt, 48)(rt); Clear("bg"); if (K > 0) Stage(); Base(); Panels(beat); DrawTop(); DrawNext(); DrawMeta(); DrawBeatFix(); V.Ok(V.F<EndD>(rt, 49)(rt, null, null)); rt = win; isStill = false; Plan(); }
+        if (dirty) { dirty = false; hits.Clear(); isStill = true; live = false; rt = still; V.F<Do0>(rt, 48)(rt); Clear("bg"); if (K > 0) Stage(); Base(); Panels(beat); DrawTop(); DrawNext(); DrawMeta(); DrawBeatFix(); DrawCuts(); V.Ok(V.F<EndD>(rt, 49)(rt, null, null)); rt = win; isStill = false; Plan(); }
         isStill = false; live = true; V.F<Do0>(rt, 48)(rt); Clear("bg"); Set(new M32(1, 0, 0, 1, 0, 0)); var all = new F4(0, 0, W, H); V.F<DBmp>(rt, 26)(rt, stillBmp, ref all, 1, 0, null); Base(); if (K > 0 && Ready && !paused) { if (pulse == "beat") BeatLight(Math.Floor(beat), beat % 1, 1); else if (pulse == "kick") { int k = HitAt(T); if (k >= 0) BeatLight(Math.Floor(BeatAt(hits_[2 * k]) + 0.25), (T - hits_[2 * k]) / Fade_, hits_[2 * k + 1]); } } Panels(beat); Over_(); V.Ok(V.F<EndD>(rt, 49)(rt, null, null)); live = false;
     }
     System.Windows.Forms.Timer modal; double drawnAt; bool drawing; int modals;
     void Modal(Action f) { modals++; modal.Start(); try { f(); } finally { if (--modals == 0) modal.Stop(); dirty = true; } }   // 다른 창이 떠 있거나 창을 끄는 동안에도 화면은 움직인다
-    void Frame_() { if (drawing || dying || WindowState == FormWindowState.Minimized) return; drawing = true; try { double t = Ms(); dt = Math.Min(0.1, (t - drawnAt) / 1000); drawnAt = t; if (lost) Rebuild(); Paint_(); if (t >= trimAt) Trim(1000); double d = Ms() - t; frames++; spent += d; worst = Math.Max(worst, d); } catch (COMException x) { if (!Gone(x.ErrorCode)) throw; lost = dirty = true; Thread.Sleep(50); } finally { drawing = false; } }
+    void Frame_() { if (drawing || dying || WindowState == FormWindowState.Minimized) return; drawing = true; try { double t = Ms(); dt = Math.Min(0.1, (t - drawnAt) / 1000); drawnAt = t; if (lost) Rebuild(); if (cutDirty) { cutDirty = false; Sized(); } Paint_(); if (t >= trimAt) { Trim(1000); if (tidy) { tidy = false; GC.Collect(); } } double d = Ms() - t; frames++; spent += d; worst = Math.Max(worst, d); } catch (COMException x) { if (!Gone(x.ErrorCode)) throw; lost = dirty = true; Thread.Sleep(50); } finally { drawing = false; } }
     int frames; double spent, worst;
     protected override void WndProc(ref Message m) {
         if (ImeMessage(ref m) || m.Msg == 0x4a && Handed(ref m)) return; if (m.Msg == 0x112 && ((int)m.WParam & 0xfff0) == 0xF100 && m.LParam == IntPtr.Zero) return;   // Alt나 F10만 누르면 창이 멈춘 채 메뉴를 기다리게 된다

@@ -45,7 +45,7 @@ public static unsafe class Bridge {
         } catch (Exception e) { return Bad(e, buf, cap); }
     }
     static IntPtr Open(int kind, string name, int first, int rate, char* buf, int cap) {   // 0 공유, 1 독점, 2 ASIO
-        try { return GCHandle.ToIntPtr(GCHandle.Alloc(kind == 2 ? (Output)new Asio(name, first, rate) : new Wasapi(name, kind == 1, rate))); }
+        try { return GCHandle.ToIntPtr(GCHandle.Alloc(kind == 2 ? (Output)new Asio(name, first, rate, true) : new Wasapi(name, kind == 1, rate))); }
         catch (Exception e) { int n = Put(e.Message, buf, cap - 1); buf[n] = '\0'; return IntPtr.Zero; }
     }
     static double Num(int what, IntPtr h) {
@@ -56,6 +56,8 @@ public static unsafe class Bridge {
                 case 2: return At(h).Taken;
                 case 3: return At(h).Quiet ? 1 : 0;
                 case 4: return At(h).Error != null ? 1 : 0;
+                case 5: return At(h).Rate;
+                case 6: return At(h).Took();
                 case 20: return Rack.Culprit();
                 case 21: return Rack.Hung() ? 1 : 0;
             }

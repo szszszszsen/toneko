@@ -11,6 +11,8 @@ FPS, WIN, HOP = B.FPS2 / 2, 8, 1.0
 GRID = 60 * np.exp(np.arange(0, np.log(4), 0.003))   # 60~240 BPM, 0.3% 간격
 ALIKE = 6           # 첫 박을 고를 때 앞 구간의 드럼 자리를 얼마나 따르는지
 CARRY = 12          # 마디가 끊기지 않고 이어지는 자리를 얼마나 따르는지
+CHORD = 0.3         # 베이스와 화음이 바뀌는 자리를 얼마나 따르는지
+HUSH, REST, VAGUE = 0.5, 4, 1.5   # 박이 평소의 이만큼도 안 들리는 때가 이 시간(초)만큼 이어지면 조용한 곳. 거기서 마디 이어짐을 따지는 정도
 CHANGE = 0.015      # 이보다 작은 차이는 같은 템포로 본다
 SURE = 3            # 이미 나뉘어 있던 구간의 첫 박은 점수 차이가 이보다 클 때만 옮긴다
 GAIN, LEAST = 0.12, 0.35   # 새 박이 이만큼은 더 잘 맞고, 이만큼은 맞아야 바꾼다
@@ -196,6 +198,31 @@ def carry(snd, lo, hi, bpm, t0, before):
     return out
 
 
+def hushed(snd, at, bpm, t0, before):
+    """바뀌는 때를 끼고 어느 템포의 박도 한동안 들리지 않는가. 그동안은 어느 박에서 바뀌었는지 알 수 없다"""
+    F, fine = B.FPS2, snd.fine
+
+    def on(b, o, a, z):
+        i, j = int(max(a, 0) * F), int(min(z, snd.dur) * F)
+        e = fine[i:j]
+        return abs(e @ np.exp(-8j * np.pi * (np.arange(i, i + len(e)) / F - o) * b / 60)) / (e.sum() + 1e-9)
+
+    old, new = (before[2], before[3]), (bpm, t0)
+    was, now = on(*old, max(before[0], at - 40), at) + 1e-9, on(*new, at, at + 40) + 1e-9
+    still = lambda m: 2 < m < snd.dur - 2 and max(on(*old, m - 2, m + 2) / was, on(*new, m - 2, m + 2) / now) < HUSH
+    mid = next((at + d for d in (0, -1, 1, -2, 2) if still(at + d)), None)
+    if mid is None:
+        return False
+    side = lambda s: next((k for k in range(1, 2 * REST + 1) if not still(mid + s * k / 2)), 2 * REST + 1) - 1
+    return side(-1) + side(1) >= 2 * REST
+
+
+def follows(snd, lo, hi, bpm, t0, before, hush):
+    """carry()에 무게를 준 값. 조용한 곳에서 바뀌었으면 박의 자리만 따르고, 그 가운데 어느 박이 마디 첫 박인지는 조금만 따른다"""
+    v = np.maximum(CARRY * carry(snd, lo, hi, bpm, t0, before), -8)
+    return np.maximum(v, np.tile(v.reshape(4, 4).max(axis=0), 4) - VAGUE) if hush else v
+
+
 def seat(snd, a, z, bpm, got, at=None, rank=None):
     """템포가 바뀐 구간의 마디 첫 박. got: 앞의 구간들. 드럼 자리가 앞과 닮고, 마디가 끊기지 않는 자리를 고른다.
     at: 서서히 바뀌는 동안 이어서 센 마디 첫 박의 시각"""
@@ -211,6 +238,27 @@ def seat(snd, a, z, bpm, got, at=None, rank=None):
     return t0 + k * step
 
 
+def first_beats(snd, t0, bpm, z):
+    """t0부터 16칸이 각각 마디 첫 박일 점수. 드럼과 화음에, 베이스와 화음이 앞뒤 두 박 사이에서 바뀌는 자리를 더해 본다"""
+    s, beat, hop = B.bar_scores(snd, t0, 15 / bpm, z), 60 / bpm, 512 / B.SR
+    s = np.zeros(16) if s is None else s.copy()
+    for k in (0, 3):
+        c = np.log1p(snd.changes[k][0])
+        sums = np.concatenate([np.zeros((12, 1)), np.cumsum(c, axis=1)], axis=1)
+        at = lambda q: np.clip(np.round(q / hop).astype(int), 0, c.shape[1])
+        mean = lambda a, b: (sums[:, at(b)] - sums[:, at(a)]) / np.maximum(at(b) - at(a), 1)
+        for m in range(4):
+            q = t0 + m * beat / 4 + np.arange(int((z - t0) / beat - 0.25)) * beat
+            if len(q) < 16:
+                continue
+            a, b = mean(q - 2 * beat, q - 0.05 * beat), mean(q + 0.1 * beat, q + 2 * beat)
+            d = 1 - (a * b).sum(axis=0) / (np.linalg.norm(a, axis=0) * np.linalg.norm(b, axis=0) + 1e-9)
+            d = np.minimum(d / (d.mean() + 1e-9), 6)
+            v = np.array([d[i::4].mean() for i in range(4)])
+            s[m::4] += CHORD * np.clip((v - v.mean()) / (d.std() / np.sqrt(len(d) / 4) + 1e-9), -3, 3)
+    return s
+
+
 def settle(snd, parts, spans, first=True):
     """구간들의 마디 첫 박을 한꺼번에 정한다. 드럼과 화음으로 본 첫 박의 점수, 이웃 구간끼리 드럼 자리가 닮은 정도,
     바뀌는 때에 마디가 끊기지 않고 이어지는 정도를 모두 더해 가장 큰 짝을 고른다. 지금 자리보다 뚜렷하게 나을 때만 옮긴다.
@@ -218,8 +266,7 @@ def settle(snd, parts, spans, first=True):
     alone = []
     for i, (a, z, bpm, t0) in enumerate(parts):
         if i:
-            s = B.bar_scores(snd, t0, 15 / bpm, z)
-            alone.append(np.zeros(16) if s is None else s)
+            alone.append(first_beats(snd, t0, bpm, z))
         else:  # 곡의 시작에 맞는 자리까지 본다
             slot, s = B.place(snd, a, z, bpm, True, True)
             alone.append(np.roll(s, -int(round((t0 - slot[0]) * bpm / 15))) if first else np.where(np.arange(16) == 0, 0, -99.0))
@@ -228,7 +275,8 @@ def settle(snd, parts, spans, first=True):
         cut = border(snd, lo, hi, (b, t), (bpm, t0))
         was, now = pattern(snd, max(a, z - 40), z, b, t), pattern(snd, a1, min(z1, a1 + 40), bpm, t0)
         like = ALIKE * np.array([(was * np.roll(now, -k, axis=1)).sum() for k in range(16)]) / len(was)
-        links.append([np.roll(like, j) + np.maximum(CARRY * carry(snd, cut, cut, bpm, t0, (a, z, b, t + j * 15 / b)), -8) for j in range(16)])
+        hush = hushed(snd, cut, bpm, t0, (a, z, b, t))
+        links.append([np.roll(like, j) + follows(snd, cut, cut, bpm, t0, (a, z, b, t + j * 15 / b), hush) for j in range(16)])
     d, back = alone[0], []
     for s, c in zip(alone[1:], links):
         m = d[:, None] + np.array(c)
@@ -255,10 +303,10 @@ def relay(snd, parts, spans):
 
 def bar_scores(snd, a, z, bpm, t0, got):
     """t0부터 16칸이 각각 마디 첫 박일 점수. 앞의 구간들과 드럼 자리가 닮은 쪽을 높게 본다"""
-    score = B.bar_scores(snd, t0, 15 / bpm, z)
+    score = first_beats(snd, t0, bpm, z)
     like = max(got, key=lambda g: g[1] - g[0])
     was, now = pattern(snd, max(like[0], like[1] - 40), *like[1:]), pattern(snd, a, min(z, a + 40), bpm, t0)
-    return (0 if score is None else score) + ALIKE * np.array([(was * np.roll(now, -k, axis=1)).sum() for k in range(16)]) / len(was)
+    return score + ALIKE * np.array([(was * np.roll(now, -k, axis=1)).sum() for k in range(16)]) / len(was)
 
 
 def keep(t0, bpm, hi, ref):

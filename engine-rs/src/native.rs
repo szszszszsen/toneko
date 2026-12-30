@@ -69,7 +69,7 @@ pub fn pick(kind: Kind, name: &str, rates: &[u32]) -> Result<Vec<u32>, String> {
 #[derive(Clone, Copy)]
 pub struct Out {
     h: H,
-    pub rate: u32,
+    pub rate: u32, // 실제로 도는 샘플레이트. ASIO는 청한 것과 다를 수 있다
 }
 unsafe impl Send for Out {}
 unsafe impl Sync for Out {}
@@ -80,7 +80,9 @@ impl Out {
         if h.is_null() {
             return Err(String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(0)]));
         }
-        Ok(Out { h, rate })
+        let mut o = Out { h, rate };
+        o.rate = o.num(5) as u32;
+        Ok(o)
     }
     fn num(&self, what: i32) -> f64 {
         table().map_or(0.0, |t| (t.num)(what, self.h))
@@ -97,6 +99,7 @@ impl Out {
     pub fn error(&self) -> Option<String> {
         if self.num(4) == 0.0 { None } else { text(10, self.h, "").ok() }
     }
+    pub fn took(&self) -> f64 { self.num(6) }
     pub fn format(&self) -> String { text(11, self.h, "").unwrap_or_default() }
     pub fn cuts(&self) -> String { text(12, self.h, "").unwrap_or_default() }
     pub fn shape(&self, s: &str) { let _ = text(13, self.h, s); }

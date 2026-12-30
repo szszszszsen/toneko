@@ -40,11 +40,11 @@ unsafe partial class Output {
     // pre: 이퀄라이저와 좌우 처리를 지난 소리, wet: 랙까지 지난 소리. 통(ring)과 같은 번호의 프레임이 같은 순간이다. from부터 to 앞까지 쓸 수 있다
     class Line { public float[] pre, wet; public int size; public Dsp a, c; public long from, to; public bool on = true; public int seen; }
     Line line; double blend; int turn; readonly AutoResetEvent nudge = new AutoResetEvent(false);   // blend: 0 랙을 거치지 않는 길, 1 랙을 거친 길. turn: 통을 비운 횟수
-    int lookAt; int lookCross; double lookPre, lookWidth = 1; double[] lookGains = new double[Eq.N]; int lookMode;
+    int lookAt; int lookCross; double lookPre, lookWidth = 1; double[] lookGains = new double[Eq.N]; int lookMode; bool lookTrue = true; double lookHard;
 
-    void Look(int mode, double pre, double[] gains, int cross, double width) { lookMode = mode; lookPre = pre; lookGains = gains; lookCross = cross; lookWidth = width; lookAt++; if (line != null) { line.c.Set(mode, 0, new double[Eq.N], 0, 1); if (!began) line.c.Snap(); } }
+    void Look(int mode, double pre, double[] gains, int cross, double width, bool truth, double hard) { lookMode = mode; lookTrue = truth; lookHard = hard; lookPre = pre; lookGains = gains; lookCross = cross; lookWidth = width; lookAt++; if (line != null) { line.c.Set(mode, 0, new double[Eq.N], 0, 1, truth, hard); if (!began) line.c.Snap(); } }
     void Join() {   // 랙이 켜졌으면 앞서 처리하는 스레드를 띄운다
-        if (line != null || Rack.Now == null) return; var l = new Line(); l.size = 2 * Rate; l.pre = new float[l.size * 2]; l.wet = new float[l.size * 2]; l.a = new Dsp(Rate); l.c = new Dsp(Rate); l.c.Set(lookMode, 0, new double[Eq.N], 0, 1); l.c.Snap(); l.from = l.to = rd; line = l;
+        if (line != null || Rack.Now == null) return; var l = new Line(); l.size = 2 * Rate; l.pre = new float[l.size * 2]; l.wet = new float[l.size * 2]; l.a = new Dsp(Rate); l.c = new Dsp(Rate); l.c.Set(lookMode, 0, new double[Eq.N], 0, 1, lookTrue, lookHard); l.c.Snap(); l.from = l.to = rd; line = l;
         var t = new Thread(() => { try { Ahead(l); } catch (Exception e) { Console.Error.WriteLine(e); } lock (gate) if (line == l) { line = null; blend = 0; } }); t.IsBackground = true; t.Priority = ThreadPriority.Highest; t.Start();
     }
     // 통의 at번째 프레임이 장치로 나갈 때의 값. 랙의 소리가 아직 없으면 false
@@ -63,7 +63,7 @@ unsafe partial class Output {
             long r, w, now = Stopwatch.GetTimestamp(); bool rest; Rack got = Rack.Now;
             lock (gate) {
                 q.on = got != null; if (!q.on && (blend == 0 || paused && fade <= 0)) return;
-                if (look != lookAt) { look = lookAt; q.a.Set(0, lookPre, lookGains, lookCross, lookWidth); if (!began) q.a.Snap(); }
+                if (look != lookAt) { look = lookAt; q.a.Set(0, lookPre, lookGains, lookCross, lookWidth, true, 0); if (!began) q.a.Snap(); }
                 if (gone != turn || thin >= 0 && wr > thin || p < rd) { gone = turn; p = a = first = q.to = rd; q.from = began ? rd + Rate / 20 : rd; thin = -1; joined = false; mix = 0; began0 = now; q.a.Snap(); f = o = long.MinValue; }
                 r = rd; w = wr; live = began; rest = paused;
             }

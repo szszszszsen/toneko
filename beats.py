@@ -172,6 +172,77 @@ def fit_part(snd, a, z, opening, near_bpm=None):
     return bpm, place(snd, a, z, bpm, opening)
 
 
+# 마디 첫 박을 곡 전체에서 다시 볼 때의 무게. 손으로 고친 34곡과 고치지 않은 323곡으로 맞췄다
+OPENING = (0.7, 0.9, 0.6)             # 0초, 첫 소리, 파일 끝
+FAR, NEAR, LAID, PEAK = 0.72, 0.9, 0.75, 0.25  # 4마디 창의 경계, 2마디 창의 경계, 8마디 간격(평균), 8마디 간격(꼭대기)
+MARGIN = 0.7                          # 이만큼은 더 나아야 자리를 옮긴다
+
+
+def borders(snd, t0, step):
+    """16분음표 칸마다 앞뒤 1·2·4마디의 소리가 얼마나 다른지. {(무엇, 마디 수): 값들}"""
+    st = t0 + np.arange(int((snd.dur - t0) / step)) * step
+    tint = snd.changes[5][0]
+    tint = (tint - tint.mean(axis=1, keepdims=True)) / (tint.std(axis=1, keepdims=True) + 1e-3)
+    out = {}
+    for name, m in (("tint", tint), ("chroma", np.log1p(snd.changes[0][0])), ("bass", np.log1p(snd.changes[3][0]))):
+        c = np.concatenate([np.zeros((len(m), 1)), np.cumsum(m, axis=1)], axis=1)
+        at = lambda t: np.clip(np.round(t * SR / 512).astype(int), 0, m.shape[1])
+        side = lambda a, b: (c[:, b] - c[:, a]) / np.maximum(b - a, 1)
+        for w in (1, 2, 4):
+            far = w * 16 * step
+            p, q = side(at(st - far), at(st - 0.02)), side(at(st + 0.02), at(st + far))
+            v = np.sqrt(((p - q) ** 2).mean(axis=0)) if name == "tint" else 1 - (p * q).sum(axis=0) / (np.linalg.norm(p, axis=0) * np.linalg.norm(q, axis=0) + 1e-6)
+            out[name, w] = np.where((st - far > -4 * step) & (st + far < snd.dur + 4 * step), v, 0)
+    return out
+
+
+def votes(rows):
+    """소리가 가장 크게 바뀌는 자리들(16곳까지)이 마디의 몇째 칸에 놓이는지. 칸마다 0~2"""
+    v = sum(r / (r.max() + 1e-9) for r in rows)
+    left, out = v.copy(), np.zeros(16)
+    for _ in range(16):
+        k = int(np.argmax(left))
+        if left[k] < 0.35 * v.max():
+            break
+        a = max(0, k - 14)
+        out[(a + int(np.argmax(v[a:k + 15]))) % 16] += 1
+        left[max(0, k - 48):k + 49] = 0
+    return np.minimum(out, 6) / 3
+
+
+def eights(rows, off, tops):
+    """박 자리의 경계 세기를 8마디(32박) 간격으로 모아, 마디 안 네 박 가운데 어디에서 큰지. tops: 앞뒤 두 마디에서 가장 큰 자리만"""
+    x = np.zeros(32)
+    for r in rows:
+        v = r[off::4] / (r[off::4].std() + 1e-9)
+        if tops:
+            v = np.where([v[i] >= v[max(0, i - 8):i + 9].max() for i in range(len(v))], v, 0)
+        x += [v[k::32].mean() if len(v) > k else 0 for k in range(32)]
+    m = x.reshape(8, 4).max(axis=0)
+    out = np.zeros(16)
+    out[off::4] = (m - m.mean()) / (x.std() + 1e-9)
+    return out
+
+
+def reseat(snd, bpm, was):
+    """템포가 한결같은 곡의 마디 첫 박(was)을, 소리가 크게 바뀌는 자리가 8마디마다 온다는 것까지 넣어 다시 고른다.
+    곡의 시작과 끝에 맞는 자리는 조금 덜 믿는다. 뚜렷이 낫지 않으면 그대로 둔다"""
+    step = 15 / bpm
+    slot, old = place(snd, 0, snd.dur, bpm, True, True)
+    base = bar_scores(snd, slot[0], step, snd.dur)
+    if base is None or was != slot[int(np.argmax(old))]:
+        return was
+    near = lambda x: (slot - x + 8 * step) % (16 * step) - 8 * step
+    zero, first, last = OPENING
+    score = (base + zero * 4 * np.exp(-(near(0) / 0.01) ** 2) + first * (1.5 * np.exp(-(near(snd.first) / 0.015) ** 2) + np.exp(-(near(snd.first) / 0.035) ** 2))
+             + last * 4 * np.exp(-(near(snd.dur) / 0.008) ** 2))
+    b, pick = borders(snd, slot[0], step), int(np.argmax(old))
+    score += FAR * votes([b["tint", 4], b["chroma", 4], b["bass", 4]]) + NEAR * votes([b["tint", 2], b["bass", 2]])
+    score += LAID * eights([b["tint", 1], b["bass", 1]], pick % 4, False) + PEAK * eights([b["tint", 1]], pick % 4, True)
+    new = int(np.argmax(score))
+    return float(slot[new]) if score[new] - score[pick] > MARGIN else was
+
+
 def place(snd, a, z, bpm, opening, every=False):
     """템포를 아는 구간의 마디 첫 박 시각. every: 16칸의 시각과 점수"""
     step = 15 / bpm
@@ -266,7 +337,12 @@ def track(x):
             return bend(beats, real), False, part[2], False
     beats = lay_beats(parts)
     turned = follow(snd, parts, beats)  # 구간 몇 개로 다 말할 수 없는 변속. 없으면 위의 결과 그대로다
-    return (turned[0], False, main, True) if turned else (beats, len(parts) == 1, main, False)
+    if turned:
+        return turned[0], False, main, True
+    if len(parts) == 1:
+        a, z, bpm, t0 = parts[0]
+        beats = lay_beats([(a, z, bpm, reseat(snd, bpm, t0))])
+    return beats, len(parts) == 1, main, False
 
 
 def lay_beats(parts):

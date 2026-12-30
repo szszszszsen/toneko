@@ -304,8 +304,10 @@ def shape():
     gains = [num(v) for v in (gains if isinstance(gains, list) else [])[:7]]
     width = settings.get("width")
     width = max(0.0, min(150.0, float(width))) / 100 if type(width) in (int, float) and width == width else 1.0
+    hard = settings.get("clipHard")
+    hard = max(0.0, min(100.0, float(hard))) / 100 if type(hard) in (int, float) and hard == hard else 0.0
     player.set_dsp(settings.get("eq") is True, num(settings.get("eqPre")), gains + [0.0] * (7 - len(gains)), {"limiter": 1, "clipper": 2}.get(str(settings.get("peak")), 0),
-                   {"light": 1, "strong": 2}.get(str(settings.get("crossfeed")), 0), width)
+                   {"light": 1, "strong": 2}.get(str(settings.get("crossfeed")), 0), width, settings.get("truePeak") is not False, hard)
 
 
 def control(body):
@@ -344,6 +346,7 @@ def correct(sid, op):
             return dict(error="This track has not been analyzed yet.")
         if not Path(s.get("path") or "-").is_file():
             return dict(error="Original file not found.")
+        worker.stop(lambda do, song: do == "turns" and song == sid)  # 고치는 사이에 바탕이 되는 박이 바뀌지 않게 한다
         from beats import refit
         try:
             data = json.loads(store.read(d, "data"))

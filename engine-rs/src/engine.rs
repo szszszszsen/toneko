@@ -170,6 +170,7 @@ enum Call {
 }
 /// 하던 일을 그만두는 까닭
 enum Stop {
+    Refit, // 연 장치가 다른 샘플레이트로 돈다. 장치는 그대로 두고 다시 풀어야 한다
     Restart, // 장치의 샘플레이트가 달라져 처음부터 다시 풀어야 한다
     Bad(String),
 }
@@ -195,6 +196,8 @@ struct Core {
     seq: u64,
     error: Option<String>,
     note: Option<String>,
+    held: Option<(String, u32)>, // ASIO 장치가 샘플레이트를 바꿔 주지 않아 맞춰 주는 중인 것: (장치, 그 샘플레이트)
+    stepped: bool, // 장치를 다시 여는 사이 다음 곡으로 넘어갔다. 화면에 알려야 한다
     unreadable: bool,
     out: Option<Out>,
     out_key: (String, u32),
@@ -245,11 +248,18 @@ impl Core {
         }
         (t, pos)
     }
+    /// 새 샘플레이트로 이어질 곡 앞에서 장치를 다시 열게 됐다. 앞 곡은 다 나갔으니 그 곡부터 시작하게 한다
+    fn skip(&mut self) {
+        let Some(t) = self.blocks.front().map(|b| b.track.clone()) else { return };
+        self.stepped = self.track.as_ref().is_some_and(|n| n.key != t.key);
+        self.marks.clear();
+        self.track = Some(t);
+    }
     fn view(&self) -> Value {
         let (t, pos) = self.place();
         let Some(t) = t else { return json!({"seq": self.seq, "key": 0, "command": [0, ""]}) };
         json!({"seq": self.seq, "key": t.key, "id": t.id, "pos": round_to(pos, 4), "playing": self.playing, "live": self.live, "ended": self.ended, "auto": t.auto, "error": self.error,
-            "unreadable": self.error.is_some() && self.unreadable, "note": self.note, "command": [0, ""]})
+            "unreadable": self.error.is_some() && self.unreadable, "note": self.note, "held": self.held.as_ref().map(|h| h.1).or(self.out.filter(|_| self.parts().0 == Kind::Asio).map(|o| o.rate)), "command": [0, ""]})
     }
     fn parts(&self) -> (Kind, String) {
         let (kind, rest) = self.device.split_once(':').unwrap_or((&self.device, ""));
@@ -275,7 +285,7 @@ impl Engine {
     pub fn new(path_of: fn(&str) -> Result<String, String>, gain_of: fn(&str) -> f64, on_cut: fn(&str)) -> Arc<Engine> {
         let core = Core {
             device: String::new(), wanted: String::new(), volume: 0.64, shape: "0,0,0,0,0,0,0,0,0,0,1".into(), worked: None, stalls: 0, stuck: false, track: None, playing: false, ended: false, broken: false,
-            live: false, seq: 0, error: None, note: None, unreadable: false, out: None, out_key: (String::new(), 0), blocks: VecDeque::new(), ahead: 0.0, eof: true, woke: 0.0, marks: VecDeque::new(),
+            live: false, seq: 0, error: None, note: None, held: None, stepped: false, unreadable: false, out: None, out_key: (String::new(), 0), blocks: VecDeque::new(), ahead: 0.0, eof: true, woke: 0.0, marks: VecDeque::new(),
             tracks: BTreeMap::new(), following: None, turn: 0, request: Want::None, calls: VecDeque::new(), level: None, quiet_at: Instant::now(), cuts: [0.0; 6],
         };
         let e = Arc::new(Engine { core: Mutex::new(core), cv: Condvar::new(), path_of, gain_of, on_cut });
@@ -416,10 +426,10 @@ impl Engine {
             o.volume(c.volume, false);
         }
     }
-    /// 이퀄라이저를 켰는지, preamp와 밴드 일곱 개(dB), 피크 처리(0 끔, 1 리미터, 2 클리퍼), crossfeed(0 끔, 1 약하게, 2 강하게), 좌우 폭(1이 원래)
-    pub fn set_dsp(&self, on: bool, pre: f64, gains: &[f64], peak: i32, cross: i32, width: f64) {
+    /// 이퀄라이저를 켰는지, preamp와 밴드 일곱 개(dB), 피크 처리(0 끔, 1 리미터, 2 클리퍼), crossfeed(0 끔, 1 약하게, 2 강하게), 좌우 폭(1이 원래), 리미터가 true peak까지 막을지, 클리퍼의 단단함(0~1)
+    pub fn set_dsp(&self, on: bool, pre: f64, gains: &[f64], peak: i32, cross: i32, width: f64, truth: bool, hard: f64) {
         let bands: Vec<String> = [pre].iter().chain(gains).map(|v| if on { v.to_string() } else { "0".into() }).collect();
-        let shape = format!("{peak},{},{cross},{width}", bands.join(","));
+        let shape = format!("{peak},{},{cross},{width},{},{hard}", bands.join(","), truth as i32);
         let mut c = self.hold();
         if shape != c.shape {
             if let Some(o) = c.out {
@@ -428,13 +438,17 @@ impl Engine {
             c.shape = shape;
         }
     }
+    /// 지난번에 물은 뒤로 리미터나 클리퍼가 가장 많이 줄인 양(dB). 묻지 않는 동안에는 재지 않는다
+    pub fn took(&self) -> f64 {
+        self.hold().out.map_or(0.0, |o| o.took())
+    }
     pub fn set_device(&self, device: &str) {
         let mut c = self.hold();
         if device == c.wanted {
             return;
         }
         (c.device, c.wanted) = (device.into(), device.into());
-        (c.note, c.stalls, c.stuck) = (None, 0, false);
+        (c.note, c.held, c.stalls, c.stuck) = (None, None, 0, false);
         c.calls.push_back(Call::Reopen);
         self.cv.notify_all();
     }
@@ -562,7 +576,14 @@ impl Engine {
     /// 이 샘플레이트의 곡을 틀 때 장치가 돌 샘플레이트
     fn pick(&self, own: &mut Own, rate: u32) -> Result<u32, String> {
         let (device, (kind, name)) = {
-            let c = self.hold();
+            let mut c = self.hold();
+            // 바꿔 주지 않던 장치는 놓을 때까지 그대로 맞춰 쓰고, 새로 열 때 원래 샘플레이트를 다시 청한다
+            if c.held.as_ref().is_some_and(|h| h.0 != c.device || c.out.is_none()) {
+                c.held = None;
+            }
+            if let Some(h) = &c.held {
+                return Ok(h.1);
+            }
             (c.device.clone(), c.parts())
         };
         let mut ask = || -> Result<u32, String> {
@@ -620,6 +641,7 @@ impl Engine {
                 Err(e) => {
                     self.fall_back(e)?;
                     if first(native::pick(Kind::Shared, "", &[rate])?)? != rate {
+                        self.hold().skip();
                         return Err(Stop::Restart);
                     }
                 }
@@ -629,7 +651,7 @@ impl Engine {
         out.volume(c.volume, true);
         out.shape(&c.shape);
         own.counted = [0.0; 6];
-        (c.out, c.out_key) = (Some(out), (c.device.clone(), rate));
+        (c.out, c.out_key) = (Some(out), (c.device.clone(), out.rate));
         if c.device == c.wanted {
             c.worked = Some(c.device.clone());
             if c.stalls == 0 {
@@ -637,6 +659,12 @@ impl Engine {
             }
         }
         c.marks.clear();
+        if out.rate != rate { // 장치가 샘플레이트를 바꿔 주지 않는다. 연 채로 두고 곡을 거기에 맞춰 다시 푼다
+            own.rates.remove(&c.device); // 알아 둔 것이 달라졌다. 다음에 열 때 다시 묻는다
+            c.held = Some((c.device.clone(), out.rate));
+            c.skip();
+            return Err(Stop::Refit);
+        }
         Ok(())
     }
     /// 출력부가 센 끊김을 1초마다 보고, 새로 생겼으면 까닭을 짐작할 만한 것과 함께 적는다
@@ -684,17 +712,20 @@ impl Engine {
         std::thread::sleep(Duration::from_millis(50));
         out.close();
     }
-    /// 장치가 바뀌었거나 사라졌을 때, 들리던 자리부터 다시
-    fn reopen(&self, own: &mut Own) {
-        {
-            let mut c = self.hold();
-            let (track, at) = c.place();
-            if let (Some(t), false) = (track, c.broken) { // 틀 수 없던 곡은 재생을 누를 때 다시 열어 본다
-                let (was, playing) = (c.following.take(), c.playing);
-                c.start(&self.cv, Track::new(&t.id, &t.path, at, false), playing);
-                c.following = was;
-            }
+    /// 들리던 자리부터 다시 푼다
+    fn again(&self) {
+        let mut c = self.hold();
+        let (track, at) = c.place();
+        if let (Some(t), false) = (track, c.broken) { // 틀 수 없던 곡은 재생을 누를 때 다시 열어 본다
+            let (was, playing) = (c.following.take(), c.playing);
+            let stepped = std::mem::take(&mut c.stepped);
+            c.start(&self.cv, Track::new(&t.id, &t.path, at, stepped), playing);
+            c.following = was;
         }
+    }
+    /// 장치가 바뀌었거나 사라졌을 때
+    fn reopen(&self, own: &mut Own) {
+        self.again();
         self.close(own);
         self.changed();
     }
@@ -767,6 +798,10 @@ impl Engine {
             match self.push(own) {
                 Ok(()) => {}
                 Err(Stop::Restart) => self.reopen(own),
+                Err(Stop::Refit) => {
+                    self.again();
+                    self.changed();
+                }
                 Err(Stop::Bad(e)) => return Err(e),
             }
         }

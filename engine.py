@@ -316,9 +316,9 @@ class Engine:
             if self.out:
                 self.out.Volume(self.volume, False)
 
-    def set_dsp(self, on, pre, gains, peak, cross, width):
-        """이퀄라이저를 켰는지, preamp와 밴드 일곱 개(dB), 피크 처리(0 끔, 1 리미터, 2 클리퍼), crossfeed(0 끔, 1 약하게, 2 강하게), 좌우 폭(1이 원래)"""
-        shape = ",".join(map(str, [peak] + ([pre, *gains] if on else [0] * 8) + [cross, width]))
+    def set_dsp(self, on, pre, gains, peak, cross, width, truth=True, hard=0.0):
+        """이퀄라이저를 켰는지, preamp와 밴드 일곱 개(dB), 피크 처리(0 끔, 1 리미터, 2 클리퍼), crossfeed(0 끔, 1 약하게, 2 강하게), 좌우 폭(1이 원래), 리미터가 true peak까지 막을지, 클리퍼의 단단함(0~1)"""
+        shape = ",".join(map(str, [peak] + ([pre, *gains] if on else [0] * 8) + [cross, width, int(truth), hard]))
         with self.cv:
             if shape != self.shape:
                 self.shape = shape

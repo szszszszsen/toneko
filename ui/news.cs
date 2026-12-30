@@ -28,8 +28,8 @@ partial class Full {
     void Answer(bool open) { if (offer != null) newsGone = Ms(); offer = null; wids.Clear(); if (open) OpenPage(); Wake(); }
     void NewsUp_() { string id = newsHeld; newsHeld = null; if (OnNews) { var w = WidAt(ux, uy); if (w != null && w.id == id) w.act(); } Wake(); }
     void DrawNews() {
-        if (!NewsUp) return; if (!set.B("updates", true)) { offer = null; return; } Remember("told", offer); wids.Clear(); int bold = BODYB[K]; double b = BorderOf(1), t0 = TopOf(1), pad = b + 16, h1 = LineOf(bold, 13), h2 = LineOf(MF, 12), bh = LineOf(BTNF[K], 13) + 14; string name = "Toneko " + offer + " is available", say = "You have " + VERSION + ".";
-        Func<string, double> bw = s => Math.Ceiling(Wide(s, 13, false, 0, BTNF[K])) + 26; double c1 = bw("Download"), c0 = bw("Later"), w = Math.Ceiling(Math.Max(Math.Max(Wide(name, 13, false, 0, bold), Wide(say, 12, false, 0, MF)), c0 + 8 + c1) + 2 * pad), h = Math.Ceiling(t0 + (K == MUSE ? 0 : b) + 28 + h1 + 4 + h2 + 14 + bh), x = Math.Floor(UW - w - 20), y = Math.Floor(UH - h - 20);
+        if (!NewsUp) return; if (!set.B("updates", true)) { offer = null; return; } Remember("told", offer); wids.Clear(); int bold = BODYB[K]; double b = 1, t0 = 1, pad = b + 16, h1 = LineOf(1, 13), h2 = LineOf(0, 12), bh = LineOf(0, 13) + 14; string name = "Toneko " + offer + " is available", say = "You have " + VERSION + ".";
+        Func<string, double> bw = s => Math.Ceiling(Wide0(s, 13)) + 26; double c1 = bw("Download"), c0 = bw("Later"), w = Math.Ceiling(Math.Max(Math.Max(Wide0(name, 13, true), Wide0(say, 12)), c0 + 8 + c1) + 2 * pad), h = Math.Ceiling(t0 + b + 28 + h1 + 4 + h2 + 14 + bh), x = Math.Floor(UW - w - 20), y = Math.Floor(UH - h - 20);
         nx = x; ny = y; nw = w; nh = h; Card(x, y, w, h, 1); y += t0 + 14; Word(name, x + pad, y, h1, 13, bold, Ink("ink")); y += h1 + 4; Word(say, x + pad, y, h2, 12, MF, Ink("ink", 0.75)); y = Math.Floor(y + h2 + 14); Btn("news-later", "Later", x + w - pad - c1 - 8 - c0, y, c0, bh, false, () => Answer(false)); Btn("news-get", "Download", x + w - pad - c1, y, c1, bh, true, () => Answer(true));
     }
 }

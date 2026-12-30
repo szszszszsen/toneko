@@ -27,6 +27,20 @@ static class W {
     [DllImport("user32")] public static extern uint GetWindowThreadProcessId(IntPtr w, out uint pid);
     [DllImport("user32")] public static extern IntPtr GetAncestor(IntPtr w, uint how);
     [DllImport("user32")] public static extern bool SetWindowPos(IntPtr w, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32")] public static extern bool IsWindowUnicode(IntPtr w);
+    [DllImport("user32", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr w, StringBuilder to, int max);
+    [DllImport("user32")] public static extern bool TranslateMessage(ref Message m);
+    [DllImport("user32", EntryPoint = "DispatchMessageW")] public static extern IntPtr DispatchW(ref Message m);
+    [DllImport("user32", EntryPoint = "DispatchMessageA")] public static extern IntPtr DispatchA(ref Message m);
+    [StructLayout(LayoutKind.Sequential)] public struct Message { public IntPtr to; public int what; public IntPtr w, l; public uint time; public int x, y; }
+    [DllImport("user32")] public static extern int GetMessageTime(); [DllImport("user32")] public static extern int GetMessagePos();
+    /// 플러그인이 만든 창에 온 키는 바로 넘긴다. Windows Forms에 맡기면 값을 적는 칸의 글자를 대화 상자의 단축키로 보고 삼킨다
+    public static bool Key(ref System.Windows.Forms.Message m) {
+        if (m.Msg < 0x100 || m.Msg > 0x103 || m.HWnd == IntPtr.Zero || Control.FromHandle(m.HWnd) != null) return false;   // 누름, 뗌, 글자
+        var name = new StringBuilder(16); GetClassName(GetAncestor(m.HWnd, 2), name, 16); if (name.ToString() == "#32770") return false;   // Windows의 대화 상자는 Tab 등이 그대로 듣게 둔다
+        int at = GetMessagePos(); var k = new Message { to = m.HWnd, what = m.Msg, w = m.WParam, l = m.LParam, time = (uint)GetMessageTime(), x = (short)at, y = (short)(at >> 16) };
+        TranslateMessage(ref k); if (IsWindowUnicode(m.HWnd)) DispatchW(ref k); else DispatchA(ref k); return true;
+    }
     [DllImport("avrt", CharSet = CharSet.Unicode)] public static extern IntPtr AvSetMmThreadCharacteristics(string task, ref int index);
     [DllImport("msvcrt", CallingConvention = CallingConvention.Cdecl)] public static extern uint _controlfp(uint value, uint mask);
     public static void Die(int code) { TerminateProcess(GetCurrentProcess(), (uint)code); }   // 플러그인의 뒷정리를 기다리지 않는다. 끝낼 때 죽는 것이 많다
@@ -334,7 +348,7 @@ unsafe static class Program {
         new Thread(Read) { IsBackground = true }.Start(); var au = new Thread(Audio) { IsBackground = true, Priority = ThreadPriority.Highest }; au.SetApartmentState(ApartmentState.MTA); au.Start(); Say("ready"); Application.Run(); return 0;
     }
     static string One(string s) { return s.Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' ').Trim(); }
-    class Watch : IMessageFilter { public bool PreFilterMessage(ref System.Windows.Forms.Message m) { int k = 0; if (m.HWnd != IntPtr.Zero) { IntPtr top = W.GetAncestor(m.HWnd, 2); foreach (var f in all.Values) if (f.form != null && f.form.Handle == top) k = f.key; } head[INMAIN] = k; return false; } }   // 창에 온 소식은 그 창의 플러그인이 처리한다
+    class Watch : IMessageFilter { public bool PreFilterMessage(ref System.Windows.Forms.Message m) { int k = 0; if (m.HWnd != IntPtr.Zero) { IntPtr top = W.GetAncestor(m.HWnd, 2); foreach (var f in all.Values) if (f.form != null && f.form.Handle == top) k = f.key; } head[INMAIN] = k; return W.Key(ref m); } }   // 창에 온 소식은 그 창의 플러그인이 처리한다
 
     static void Read() {
         var r = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)); string line;

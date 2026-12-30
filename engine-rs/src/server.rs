@@ -482,7 +482,8 @@ fn shape(set: &J) {
     let gains: Vec<f64> = (0..7).map(|i| num(l.and_then(|l| l.get(i)))).collect();
     let pick = |k: &str, a: &str, b: &str| set.get(k).and_then(Value::as_str).map_or(0, |v| if v == a { 1 } else if v == b { 2 } else { 0 });
     let width = set.get("width").and_then(Value::as_f64).map_or(1.0, |v| v.clamp(0.0, 150.0) / 100.0);
-    player().set_dsp(set.get("eq") == Some(&Value::Bool(true)), num(set.get("eqPre")), &gains, pick("peak", "limiter", "clipper"), pick("crossfeed", "light", "strong"), width);
+    let hard = set.get("clipHard").and_then(Value::as_f64).map_or(0.0, |v| v.clamp(0.0, 100.0) / 100.0);
+    player().set_dsp(set.get("eq") == Some(&Value::Bool(true)), num(set.get("eqPre")), &gains, pick("peak", "limiter", "clipper"), pick("crossfeed", "light", "strong"), width, set.get("truePeak") != Some(&Value::Bool(false)), hard);
 }
 fn device(set: &J) -> &str {
     set.get("device").and_then(Value::as_str).unwrap_or("")
@@ -541,6 +542,7 @@ fn correct(sid: &str, op: &str) -> Value {
     if s.src(sid).is_none() {
         return bad("Original file not found.");
     }
+    worker::stop(|what, song| what == "turns" && song == Some(sid)); // 고치는 사이에 바탕이 되는 박이 바뀌지 않게 한다
     let Some(data) = read_data(sid) else { return bad(NOT_YET) };
     let auto = if data["auto"].is_object() { &data["auto"] } else { &data }; // 보정 기능이 없던 때의 결과는 그 자체가 자동값
     let (Some(base), Some(bpm)) = (numbers(&auto["beats"]), auto["bpm"].as_f64()) else { return bad(NOT_YET) };
@@ -672,7 +674,7 @@ fn prepare(sid: &str, start: bool, background: bool) -> Value {
     job
 }
 
-/// 변속을 따라가기 전에 분석한 곡이면 뒤에서 변속만 다시 본다. 바뀐 결과는 다음에 틀 때 보인다.
+/// 전에 분석한 곡이면 뒤에서 변속과 마디 첫 박만 다시 본다. 바뀐 결과는 다음에 틀 때 보인다.
 /// 손으로 고친 박자는, 변속을 따라간 결과를 고친 것일 때만 그 보정을 그대로 얹어 다시 본다
 fn look_again(s: &mut State, sid: &str) {
     let d = lib().join(sid);
@@ -1045,6 +1047,7 @@ fn answer(q: Request) -> Reply {
             let c = player().cuts();
             reply(Value::Object((0..3).map(|i| (CUTS[i].to_string(), json!([c[2 * i], c[2 * i + 1]]))).collect()))
         }
+        "/api/cut" => reply(json!(player().took())), // DSP 화면을 보고 있을 때만 묻는다
         "/api/devices" => reply(worker::devices()),
         "/api/plugins" => reply(rack::plugins()),
         "/api/settings" => reply(Value::Object(state().settings.clone())),

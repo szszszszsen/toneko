@@ -412,13 +412,13 @@ def half(mono):
 
 
 def recheck(src, out, title):
-    """변속을 따라가기 전에 분석한 곡에서 변속만 다시 본다. 뚜렷한 변속을 새로 찾았을 때만 고치고 True"""
+    """전에 분석한 곡에서 박자만 다시 본다. 변속이나 마디 첫 박이 달라졌을 때만 고치고 True"""
     out = Path(out)
     beats, constant, bpm, turned = beat_finder.track(half(decode(src).mean(axis=0)))
     check()
     old = json.loads(store.read(out, "data"))
     same = lambda k: abs(old["auto"]["bpm"] * k / bpm - 1) < (0.0001 if k == 1 else 0.005)   # 2/3: 셋잇단 곡을 1.5배로 세었던 것
-    if "auto" in old and (same(1) or turned and same(2 / 3)) and (turned or old.get("turns") and not old["constant"]):  # 전에 찾았던 변속이 아니었던 것으로 밝혀지면 그것도 되돌린다
+    if "auto" in old and (same(1) or turned and same(2 / 3)) and (turned or constant and old["constant"] or old.get("turns") and not old["constant"]):  # 전에 찾았던 변속이 아니었던 것으로 밝혀지면 그것도 되돌린다
         new = np.round(beat_finder.refit(beats, old["dur"], (0, 0)), 4).tolist()
         fix = old.get("fix") or [0, 0]
         same_start = new[:32] == old["auto"]["beats"][:32]   # 보정은 박 번호로 적혀 있어, 앞부분이 같아야 그대로 얹을 수 있다
