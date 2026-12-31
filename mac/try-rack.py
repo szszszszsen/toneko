@@ -24,6 +24,11 @@ def last(k): return next((l for l in reversed(notes()) if l.startswith(k)), "")
 def rack(): return ask("/api/state")["rack"]
 def slot(k): return rack()["slots"].get(str(k), {})
 def kill(pid): os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+# 밖에서 죽인 순간에 플러그인이 소리를 처리하던 중이었으면 앱은 그 플러그인 탓으로 보고 멈춰 둔다(정해 둔 동작). 그러면 쓰는 사람처럼 다시 불러온다
+def killed(pid):
+    kill(pid); until(lambda: rack()["pid"] != pid and slot(11).get("state") in ("ok", "dead"))
+    if slot(11).get("state") == "dead": print("     killed while it was at work: reload"); ask("/api/rack", {"op": "reload", "key": 11})
+    return until(lambda: rack()["pid"] not in (0, pid) and slot(11).get("state") == "ok")
 def alive(pid):
     if os.name == "nt": return str(pid) in subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, errors="replace").stdout
     try: os.kill(pid, 0); return True
@@ -55,13 +60,13 @@ if not os.environ.get("TRY_NOWINDOW"): # 창을 화면에 띄우지 않고 나�
     if shot: subprocess.run(["screencapture", "-x", shot])
     f = home / "library" / "vst" / "11.state"; ok("its state is saved", until(f.exists)); b = f.read_bytes() if f.exists() else b""; ok("with the new value", b[12:20] == struct.pack("<d", .25))
 # 랙 프로그램을 밖에서 죽인다: 다시 떠서 값을 되찾는다
-pid = rack()["pid"]; kill(pid); ok("rack comes back after being killed", until(lambda: rack()["pid"] not in (0, pid) and slot(11).get("state") == "ok")); ok("with the saved value", os.environ.get("TRY_NOWINDOW") or last("state") == "state 0.25 0", last("state")); at = ask("/api/player")["pos"]; time.sleep(1); ok("the song went on", ask("/api/player")["pos"] > at)
+ok("rack comes back after being killed", killed(rack()["pid"])); ok("with the saved value", os.environ.get("TRY_NOWINDOW") or last("state") == "state 0.25 0", last("state")); at = ask("/api/player")["pos"]; time.sleep(1); ok("the song went on", ask("/api/player")["pos"] > at)
 # 죽었다 살아난 뒤에도 소리가 다시 플러그인을 지나는지. 1분에 세 번 죽으면 멈춰 두므로 한 번만 더 죽인다
 def flowing(): # 새로 뜬 플러그인은 묶음을 처음부터 센다
     a = len([l for l in notes() if l.startswith("blocks")]); return until(lambda: len([l for l in notes() if l.startswith("blocks")]) > a + 1, 4)
 back = [bool(flowing())]
 for i in range(1):
-    time.sleep(.3); pid = rack()["pid"]; kill(pid); until(lambda: rack()["pid"] not in (0, pid) and slot(11).get("state") == "ok"); back.append(bool(flowing()))
+    time.sleep(.3); killed(rack()["pid"]); back.append(bool(flowing()))
     if slot(11).get("state") != "ok": break
 ok("sound goes through it again every time", all(back) and len(back) > 1, back)
 # 소리를 처리하다 죽는 플러그인: 그것만 멈추고 노래와 나머지는 이어진다
