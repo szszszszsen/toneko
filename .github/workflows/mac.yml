@@ -11,6 +11,10 @@ on:
         description: Try it on a real Intel Mac, not Rosetta (may wait long)
         type: boolean
         default: false
+      compare:
+        description: Also measure memory without the fix, to compare
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -47,6 +51,11 @@ jobs:
           merge-multiple: true
       - run: bash mac/app.sh
       - run: bash mac/try-app.sh
+      - run: bash mac/try-memory.sh
+        if: always()
+        timeout-minutes: 12
+        env:
+          COMPARE: ${{ inputs.compare && '1' || '' }}
       - run: bash mac/try-input.sh
         if: always()
         timeout-minutes: 8
@@ -61,6 +70,7 @@ jobs:
             mac/out/try
             mac/out/input
             mac/out/rack
+            mac/out/memory
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: always()
