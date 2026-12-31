@@ -1,0 +1,110 @@
+# 맥용 Toneko를 만들고 시험한다. 직접 시작할 때만 돈다. intel을 끄면 애플 실리콘용만 빨리 만든다
+name: Mac
+on:
+  workflow_dispatch:
+    inputs:
+      intel:
+        description: Also build for Intel Macs
+        type: boolean
+        default: true
+      intel_mac:
+        description: Try it on a real Intel Mac, not Rosetta (may wait long)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: mac/work/*/ffmpeg
+          key: ffmpeg-8.1.3-${{ inputs.intel }}-${{ hashFiles('mac/build.sh') }}
+      - run: command -v nasm || brew install nasm
+      - run: bash mac/build.sh arm64
+      - run: bash mac/check.sh
+      - run: bash mac/build.sh x86_64
+        if: inputs.intel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine
+          path: mac/out
+  app:
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/download-artifact@v4
+        with:
+          path: mac/out
+          merge-multiple: true
+      - run: bash mac/app.sh
+      - run: bash mac/try-app.sh
+      - run: bash mac/try-input.sh
+        if: always()
+        timeout-minutes: 8
+      - run: bash mac/try-rack.sh
+        if: always()
+        timeout-minutes: 5
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: try
+          path: |
+            mac/out/try
+            mac/out/input
+            mac/out/rack
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Toneko-Mac
+          path: mac/out/Toneko-Mac.zip
+          if-no-files-found: ignore
+  # 묶은 앱을 받은 사람처럼 풀어서 인텔용만 남기고 써 본다 (Rosetta 또는 진짜 인텔 맥)
+  try-intel:
+    if: inputs.intel
+    needs: app
+    runs-on: ${{ inputs.intel_mac && 'macos-15-intel' || 'macos-15' }}
+    timeout-minutes: 30
+    env:
+      TRY_ARCH: x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/download-artifact@v4
+        with:
+          name: Toneko-Mac
+          path: mac/out
+      - run: |
+          cd mac/out
+          ditto -x -k Toneko-Mac.zip .
+          mv "Toneko for Mac/Toneko.app" . && ls "Toneko for Mac" && head -5 "Toneko for Mac/README.txt"
+          codesign --verify --deep --strict Toneko.app
+      - run: bash mac/only.sh x86_64
+      - run: bash mac/check.sh mac/out/Toneko.app/Contents/MacOS/toneko-engine
+      - run: bash mac/try-app.sh
+      - run: bash mac/try-rack.sh
+        if: always()
+        timeout-minutes: 5
+      - run: bash mac/try-input.sh
+        if: always()
+        timeout-minutes: 12
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: try-intel
+          path: |
+            mac/out/try
+            mac/out/input
+            mac/out/rack
+          if-no-files-found: ignore
