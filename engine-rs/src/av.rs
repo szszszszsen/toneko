@@ -19,7 +19,6 @@ struct CInfo {
 }
 
 extern "C" {
-    fn tk_folder(w: *const u16);
     fn tk_load() -> c_int;
     fn tk_why(e: c_int, to: *mut c_char, cap: c_int);
     fn tk_open(path: *const c_char, threads: c_int, err: *mut c_int) -> P;
@@ -59,12 +58,8 @@ fn name(p: &str) -> Result<CString, String> {
 
 /// FFmpeg의 dll을 처음 쓸 때 exe 옆 av 폴더에서 읽는다
 fn ready() -> Result<(), String> {
-    use std::os::windows::ffi::OsStrExt;
     static SET: std::sync::Once = std::sync::Once::new();
-    SET.call_once(|| {
-        let w: Vec<u16> = crate::util::here().join("av").as_os_str().encode_wide().chain([0]).collect();
-        unsafe { tk_folder(w.as_ptr()) }
-    });
+    SET.call_once(|| crate::os::av_folder(&crate::util::here().join("av")));
     if unsafe { tk_load() } != 0 { Ok(()) } else { Err("The FFmpeg files are missing.".into()) }
 }
 

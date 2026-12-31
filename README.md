@@ -72,6 +72,15 @@ You need [Rust](https://rustup.rs/) and Visual Studio Build Tools (C++).
 - `build-setup.ps1` builds the installer `Toneko-Setup.exe` (run `build-rust.ps1` first)
 - `install.ps1` installs your build on this PC
 
+The Mac version is a beta ([releases](https://github.com/szszszszsen/toneko/releases)). To build it, you need an Apple silicon Mac with Xcode Command Line Tools, Rust, the .NET 10 SDK and nasm:
+
+```bash
+bash mac/build.sh arm64
+bash mac/build.sh x86_64
+bash mac/app.sh
+```
+
+This makes `mac/out/Toneko.app` for both Apple silicon and Intel. `.github/workflows/mac.yml` does the same on GitHub, and also runs the tests.
 | File | What it does |
 |---|---|
 | `ui/` | The window and everything drawn in it (Direct2D) |
@@ -81,6 +90,7 @@ You need [Rust](https://rustup.rs/) and Visual Studio Build Tools (C++).
 | `bridge.cs`, `output.cs`, `controls.cs` | Calls from the engine, WASAPI and ASIO output, media keys |
 | `dsp.cs` | Equalizer, crossfeed, stereo width, limiter and clipper |
 | `rack.cs`, `vst.cs` | Effect rack: audio hand-over, and the separate program that runs the plug-ins |
+| `mac/` | The Mac version: its window and drawing (`ui/`, with Skia), build and test scripts |
 | `web/` | Fonts |
 | `*.py`, `build.ps1` | The Python engine used up to 1.7.2, kept for reference |
 

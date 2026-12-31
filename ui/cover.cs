@@ -1,4 +1,5 @@
-﻿using System; using System.Drawing; using System.Runtime.InteropServices; using System.Windows.Forms;
+﻿#if !MAC   // 맥은 가려졌는지를 창에 바로 물을 수 있다 (mac\ui\window.cs)
+using System; using System.Drawing; using System.Runtime.InteropServices; using System.Windows.Forms;
 
 // 창이 다른 창들에 완전히 가려졌는지. 비치는 창일 수 있으면 가리지 않는 것으로 본다
 partial class Full {
@@ -26,3 +27,4 @@ partial class Full {
     }
     static readonly System.Drawing.Drawing2D.Matrix one = new System.Drawing.Drawing2D.Matrix();
 }
+#endif

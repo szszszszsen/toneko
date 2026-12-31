@@ -1,7 +1,7 @@
 // 화면 위에 떠 있는 것: 메뉴, 설정 창, 묻는 창, 아이콘 설명, 글을 쓰는 칸. 자리는 모니터 배율(dp)을 뺀 픽셀로 적는다
 using System; using System.Linq; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.Drawing.Drawing2D; using System.Drawing.Imaging; using System.Runtime.InteropServices; using System.Text; using System.Threading.Tasks; using System.Windows.Forms;
 unsafe partial class Full {
-    const string VERSION = "1.9.0"; double dp = 1; double UW { get { return W / dp; } } double UH { get { return H / dp; } } double ux { get { return px / dp; } } double uy { get { return py / dp; } }
+    const string VERSION = "1.9.1"; double dp = 1; double UW { get { return W / dp; } } double UH { get { return H / dp; } } double ux { get { return px / dp; } } double uy { get { return py / dp; } }
     delegate int MkParams(IntPtr o, float gamma, float contrast, float level, int geometry, int mode, out IntPtr r); delegate void SetP(IntPtr o, IntPtr p); IntPtr flatInk;
     void Flat() { if (flatInk == IntPtr.Zero) V.Ok(V.F<MkParams>(dw, 12)(dw, 2.2f, 1, 1, 0, 0, out flatInk)); Set(new M32(dp, 0, 0, dp, 0, 0)); V.F<SetI>(rt, 34)(rt, 2); V.F<SetP>(rt, 36)(rt, flatInk); } void Unflat() { V.F<SetP>(rt, 36)(rt, IntPtr.Zero); V.F<SetI>(rt, 34)(rt, 1); Base(); }
     double Rise(int font, double fs, out double high, out double gap) { ushort* fm = stackalloc ushort[16]; IntPtr f = Base_(font); V.F<GetFm>(f, 8)(f, fm); double a = Math.Floor(fs * fm[1] / fm[0] + 0.5); high = a + Math.Floor(fs * fm[2] / fm[0] + 0.5); gap = Math.Floor(fs * (short)fm[3] / fm[0] + 0.5); return a; }
@@ -100,8 +100,10 @@ unsafe partial class Full {
     }
 
     // ---------- 글을 쓰는 칸 ----------
+#if !MAC
     [DllImport("imm32.dll")] static extern bool ImmAssociateContextEx(IntPtr h, IntPtr c, int flags); [DllImport("imm32.dll")] static extern IntPtr ImmGetContext(IntPtr h); [DllImport("imm32.dll")] static extern bool ImmReleaseContext(IntPtr h, IntPtr c); [DllImport("imm32.dll", CharSet = CharSet.Unicode)] static extern int ImmGetCompositionStringW(IntPtr c, int what, byte[] b, int n);
     [DllImport("imm32.dll")] static extern bool ImmNotifyIME(IntPtr c, int a, int b, int v); [StructLayout(LayoutKind.Sequential)] struct CompForm { public int style, x, y, l, t, r, b; } [DllImport("imm32.dll")] static extern bool ImmSetCompositionWindow(IntPtr c, ref CompForm f); [StructLayout(LayoutKind.Sequential)] struct CandForm { public int index, style, x, y, l, t, r, b; } [DllImport("imm32.dll")] static extern bool ImmSetCandidateWindow(IntPtr c, ref CandForm f); [DllImport("user32.dll")] static extern int GetCaretBlinkTime();
+#endif
     class Edit {
         public string text = "", comp = ""; public int caret, mark; public double off, x, y, w, h, fs, blink; public int font; public Action changed; public string hint = ""; readonly List<KeyValuePair<string, int>> back = new List<KeyValuePair<string, int>>(), ahead = new List<KeyValuePair<string, int>>(); bool typing;
         public string All { get { return comp == "" ? text : text.Insert(caret, comp); } } public int From { get { return Math.Min(caret, mark); } } public int To { get { return Math.Max(caret, mark); } } public string Picked { get { return text.Substring(From, To - From); } }
@@ -124,6 +126,7 @@ unsafe partial class Full {
     }
     Edit seek = new Edit { hint = "Search title, artist, album" }, dragged;  bool seekOn, imeOn, dragWord;
     Edit Typing { get { return dlg != null ? dlg.field != null && dlg.focus == "field" && menus.Count == 0 ? dlg.field : null : seekOn ? seek : null; } }
+#if !MAC
     void SyncIme() { bool on = Typing != null; if (on != imeOn) { imeOn = on; ImmAssociateContextEx(Handle, IntPtr.Zero, on ? 0x10 : 0); } }   // 글을 쓰는 동안에만 한글 입력기를 켠다. 평소에는 한글 상태에서도 단축키가 먹는다
     void EndComp() { var e = Typing; if (e == null || e.comp == "") return; IntPtr c = ImmGetContext(Handle); if (c != IntPtr.Zero) { ImmNotifyIME(c, 0x15, 1, 0); ImmReleaseContext(Handle, c); } if (e.comp != "") { string s = e.comp; e.comp = ""; e.Put(s, true); } }
     static string CompText(IntPtr c, int what) { int n = ImmGetCompositionStringW(c, what, null, 0); if (n <= 0) return ""; var b = new byte[n]; ImmGetCompositionStringW(c, what, b, n); return Encoding.Unicode.GetString(b); }
@@ -134,6 +137,7 @@ unsafe partial class Full {
         return m.Msg == 0x286;
     }
     void PlaceIme(Edit e) { IntPtr c = ImmGetContext(Handle); if (c == IntPtr.Zero) return; int x = (int)((e.x - e.off + Wide(e.text.Substring(0, e.caret), e.fs, false, 0, e.font)) * dp), y = (int)(e.y * dp), h = (int)(e.h * dp); var f = new CompForm { style = 2, x = x, y = y }; ImmSetCompositionWindow(c, ref f); var k = new CandForm { style = 0x80, x = x, y = y + h, l = x, t = y, r = x + 1, b = y + h }; ImmSetCandidateWindow(c, ref k); ImmReleaseContext(Handle, c); }
+#endif
     void DrawEdit(Edit e, double x, double y, double w, double h, double fs, int font, bool on) {
         e.x = x; e.y = y; e.w = w; e.h = h; e.fs = fs; e.font = font; string s = e.All; double high, gap, asc = Rise(font, fs, out high, out gap), top = Math.Floor((y + (h - high) / 2) * dp + 0.5) / dp; if (K > 0) { double h0, g0, a0 = Rise(0, fs, out h0, out g0); top = Math.Floor((y + (h - h0) / 2) * dp + 0.5) / dp + a0 - asc; } int at = e.caret + e.comp.Length; Func<int, double> pos = i => Wide(s.Substring(0, i), fs, false, 0, font); double cx = pos(at), all = pos(s.Length); if (cx - e.off > w - 1) e.off = cx - w + 1; if (cx < e.off) e.off = cx; e.off = Clamp(e.off, 0, Math.Max(0, all + 1 - w));
         Clip(x, y, w, h, () => {
@@ -176,7 +180,7 @@ unsafe partial class Full {
         { "analysis", new[] { new Field { id = "prefetch", name = "Analyze next track ahead", note = "Panels fill in right away when the next track starts.", def = true }, new Field { id = "cacheLimit", name = "Analysis cache limit", note = "Past it, the least recently played tracks are cleared first.", def = 500.0, opts = new[] { O(300.0, "300 MB"), O(500.0, "500 MB"), O(1024.0, "1 GB"), O(0.0, "No limit") } } } } }; }
     object ValueOf(Field f) { object v; if (f.id == "eqPreset") return ShapeName; if (f.id == "pulse") return Pulse_; return set.TryGetValue(f.id, out v) && v != null ? v : f.def; }
     object[][] OptsOf(Field f) {
-        if (f.id == "eqPreset") return ShapeOpts(); if (f.id != "device") return f.opts; var r = new List<object[]> { O("", "Windows default") }; if (outputs != null) foreach (var o in outputs) { var p = o as List<object>; if (p != null && p.Count > 1) r.Add(O(p[0], (string)p[1])); } string now_ = set.S("device"); if (now_ != "" && !r.Exists(o => (string)o[0] == now_)) r.Add(O(now_, outputs != null && outputs.Count > 0 ? "Disconnected device" : "…")); return r.ToArray();
+        if (f.id == "eqPreset") return ShapeOpts(); if (f.id != "device") return f.opts; var r = new List<object[]> { O("", SYS + " default") }; if (outputs != null) foreach (var o in outputs) { var p = o as List<object>; if (p != null && p.Count > 1) r.Add(O(p[0], (string)p[1])); } string now_ = set.S("device"); if (now_ != "" && !r.Exists(o => (string)o[0] == now_)) r.Add(O(now_, outputs != null && outputs.Count > 0 ? "Disconnected device" : "…")); return r.ToArray();
     }
     void Reset_() { if (tab == "keys") set["keys"] = new J(); else if (tab == "dsp") ResetDsp(); else foreach (var f in FIELDS[tab]) set[f.id] = f.def; Setting("keys", set.O("keys") ?? new J()); waiting = null; Toast(TABS.First(t => t[0] == tab)[1] + " settings reset to defaults"); }
     void TakeKey(string k) {   // 단축키를 바꾸는 중에 누른 글쇠
@@ -228,7 +232,7 @@ unsafe partial class Full {
         if (d.kind != "prefs") {
             var rows = d.body == "" ? new List<string>() : Wrap(d.body, 396, 13, MF); double lh = 22.1, w = 2 * b + 44 + Math.Max(Math.Max(Wide(d.title, 14, false, 1.12, 1), Wide(d.title, TITLEP[K], false, TITLES[K], TITLEF[K])) + (logo ? 58 : 0), bw("Cancel") + 8 + bw("OK")); foreach (var s in rows) w = Math.Max(w, 2 * b + 44 + Wide0(s, 13)); if (d.body != "" && rows.Count > d.body.Split('\n').Length) w = Math.Max(w, 2 * b + 440); if (d.field != null) w = Math.Max(w, 2 * b + 384); double fh = LineOf(0, 13) + 14, h = t0 + bot + th + lh * rows.Count + (d.field != null ? 10 + fh : 0) + foot, x = Math.Floor((UW - w) / 2 + 0.5), y = Math.Floor((UH - h) / 2 + 0.5);
             d.x = x; d.y = y; d.w = w; d.h = h; Card(x, y, w, h, 0); Inside(x + rb, y + rt_, w - 2 * rb, th + 1 - rt_, () => Title(x + rb, y + rt_, w - 2 * rb, logo)); nudge = (UW - w) / 2 - x; double at = y + t0 + th, l = x + b + 22;
-            for (int i = 0; i < rows.Count; i++, at += lh) { Word(logo && i == 0 ? "Made by " : rows[i], l, at, lh, 13, MF, Ink("ink")); if (logo && i == 0) { double a = Wide0("Made by ", 13), lw = Wide("senjou", 13, false, 0, MF), hh, g, asc = Rise(0, 13, out hh, out g), line_ = at + Math.Floor((lh - hh) / 2) + asc; Word("senjou", l + a, at, lh, 13, MF, Ink("mark")); Rect(l + a, Math.Floor(line_ + 1.5), lw, 1, Ink("mark")); Ringed("link", l + a, at + 3, lw, hh, 0); wids.Add(new Wid { id = "link", kind = 'l', x = l + a, y = at + 3, w = lw, h = hh, act = () => { try { Process.Start("https://x.com/senjou_sz"); } catch (Exception) { Toast("Couldn't open the browser."); } } }); } }
+            for (int i = 0; i < rows.Count; i++, at += lh) { Word(logo && i == 0 ? "Made by " : rows[i], l, at, lh, 13, MF, Ink("ink")); if (logo && i == 0) { double a = Wide0("Made by ", 13), lw = Wide("senjou", 13, false, 0, MF), hh, g, asc = Rise(0, 13, out hh, out g), line_ = at + Math.Floor((lh - hh) / 2) + asc; Word("senjou", l + a, at, lh, 13, MF, Ink("mark")); Rect(l + a, Math.Floor(line_ + 1.5), lw, 1, Ink("mark")); Ringed("link", l + a, at + 3, lw, hh, 0); wids.Add(new Wid { id = "link", kind = 'l', x = l + a, y = at + 3, w = lw, h = hh, act = () => { try { Browse("https://x.com/senjou_sz"); } catch (Exception) { Toast("Couldn't open the browser."); } } }); } }
             if (d.field != null) { at += 10; double r = K == MUSE ? 0 : 5; Round_(l, at, 340, fh, r, Ink("line")); Round_(l + 1, at + 1, 338, fh - 2, Math.Max(0, r - 1), Ink("bg")); DrawEdit(d.field, l + 13, at + 7, 314, fh - 14, 13, MF, d.focus == "field"); Ringed("field", l, at, 340, fh, r); wids.Add(new Wid { id = "field", kind = 'i', x = l, y = at, w = 340, h = fh }); at += fh; }
             double right = x + w - b - 22, ow = bw("OK"), cw = bw("Cancel"); at += 12; Btn("cancel", "Cancel", right - ow - 8 - cw, at, cw, bh, false, () => CloseDlg(null)); Btn("ok", "OK", right - ow, at, ow, bh, true, Accept); nudge = 0; return;
         }

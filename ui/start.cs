@@ -1,12 +1,17 @@
 // 켜기와 끄기, 한 번만 실행하기, 미디어 키, 1.3까지 쓰던 기억 옮겨 오기
 using System; using System.Linq; using System.Net; using System.Threading; using System.Threading.Tasks; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.Drawing.Imaging; using System.Globalization; using System.IO; using System.Reflection; using System.Runtime.InteropServices; using System.Text; using System.Windows.Forms;
-[assembly: AssemblyTitle("Toneko")] [assembly: AssemblyProduct("Toneko")] [assembly: AssemblyCompany("senjou")] [assembly: AssemblyVersion("1.9.0.0")] [assembly: AssemblyFileVersion("1.9.0.0")] [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.7.2")]
+[assembly: AssemblyTitle("Toneko")] [assembly: AssemblyProduct("Toneko")] [assembly: AssemblyCompany("senjou")] [assembly: AssemblyVersion("1.9.1.0")] [assembly: AssemblyFileVersion("1.9.1.0")]
+#if !MAC
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.7.2")]
+#endif
 partial class Full {
     // ---------- 엔진 띄우기 ----------
     static int FreePort() { var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0); l.Start(); int p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
+#if !MAC
     static ProcessStartInfo Engine(string home) {   // 설치본은 engine 폴더의 것, 개발 중에는 소스 폴더의 host.py
         string source = Environment.GetEnvironmentVariable("TONEKO_SOURCE"), exe = home + "\\engine\\Toneko Engine.exe"; return source == null ? new ProcessStartInfo(exe, "\"" + home + "\"") : new ProcessStartInfo(source + "\\.venv\\Scripts\\pythonw.exe", "-I \"" + source + "\\host.py\" \"" + home + "\"");
     }
+#endif
     static int enginePort; static Task<Process> engine;   // 창을 만드는 동안 엔진도 함께 켜진다
     static void StartEngine(string home) {
         if (!int.TryParse(Environment.GetEnvironmentVariable("TONEKO_PORT"), out enginePort)) enginePort = FreePort(); var p = Engine(home); p.UseShellExecute = false; p.RedirectStandardInput = true; p.CreateNoWindow = true; p.WorkingDirectory = home; p.EnvironmentVariables["TONEKO_PORT"] = enginePort.ToString(); engine = Task.Run(() => Process.Start(p));
@@ -33,6 +38,7 @@ partial class Full {
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] void TellKeys(string now_) { var c = (TonekoNative.Controls)controls; c.State(!paused, ended); shownAs = now_; if (aId == shownId) return; shownId = aId; Song s; lib.TryGetValue(aId, out s); c.Title(s == null || s.title == "" ? "Toneko" : s.title, s == null ? "" : s.artist); }
 
     // ---------- 한 번만 실행하기. 두 번째로 켠 것은 받은 파일을 먼저 켠 것에 넘기고 끝난다 ----------
+#if !MAC
     delegate bool EachWin(IntPtr h, IntPtr p); [DllImport("user32.dll")] static extern bool EnumWindows(EachWin f, IntPtr p); [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetProp(IntPtr h, string s); [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SetProp(IntPtr h, string s, IntPtr v); [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr RemoveProp(IntPtr h, string s);
     [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int pid); [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid); [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int how); [StructLayout(LayoutKind.Sequential)] struct CopyData { public IntPtr kind; public int n; public IntPtr p; } [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, int m, IntPtr w, ref CopyData l, int flags, int ms, out IntPtr r);
     static readonly string MARK = "Toneko" + Environment.GetEnvironmentVariable("TONEKO_PORT"); static Mutex single;
@@ -57,6 +63,8 @@ partial class Full {
         if (got.Count > 0) try { File.WriteAllLines(home + "\\ui.txt", got.Select(p => p.Key + "=" + p.Value)); } catch (IOException) { }
     }
     static readonly string[] KEPT = { "volume", "mode", "view", "playing", "song", "pos", "posId" };
+#endif
+#if !MAC
     static void Learn(byte[] b, int k, int kn, int v, int vn, long order, bool gone, Dictionary<string, string> got, Dictionary<string, long> seen) {
         string name = Encoding.GetEncoding(28591).GetString(b, k, kn); if (!name.StartsWith("_http://127.0.0.1:8765\0\x01")) return; name = name.Substring(24); if (Array.IndexOf(KEPT, name) < 0) return; long was; if (seen.TryGetValue(name, out was) && was > order) return; seen[name] = order; if (gone || vn < 1) { got.Remove(name); return; } string s = b[v] == 1 ? Encoding.GetEncoding(28591).GetString(b, v + 1, vn - 1) : Encoding.Unicode.GetString(b, v + 1, vn - 1); if (s.IndexOfAny(new[] { '\r', '\n' }) < 0) got[name] = s;
     }
@@ -76,6 +84,8 @@ partial class Full {
     }
 
     // ---------- 시작 ----------
+#endif
+#if !MAC
     [STAThread] static void Main(string[] a) {
         SetProcessDPIAware(); string here = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'); if (a.Length > 4 && a[0] == "shot") { Shot(a); return; }
         ServicePointManager.DefaultConnectionLimit = 24; Environment.CurrentDirectory = Environment.SystemDirectory; var paths = a.Where(p => File.Exists(p) || Directory.Exists(p)).Select(Path.GetFullPath).ToArray(); if (!First(paths)) return;
@@ -88,16 +98,26 @@ partial class Full {
         f.Leave(); GC.KeepAlive(single); Environment.Exit(0);
     }
     // 그림 비교용: 저장해 둔 한 순간을 그대로 놓는다. 여섯째 인자는 열어 둘 것
+#endif
     static void Shot(string[] a) {
-        var g = new Full(null, a[5], int.Parse(a[2]), int.Parse(a[3]), a[4]); g.Files(a[5]); g.Show(); g.Frame_(); g.State_(a.Length > 6 ? a[6] : ""); for (int i = 0; i < 3; i++) { g.dt = 0; g.Paint_(); Application.DoEvents(); DwmFlush(); }
+        var g = new Full(null, a[5], int.Parse(a[2]), int.Parse(a[3]), a[4]); g.Files(a[5]); g.Show(); g.Frame_(); g.State_(a.Length > 6 ? a[6] : ""); for (int i = 0; i < 3; i++) { g.dt = 0; g.Paint_(); Application.DoEvents(); Wait_(); }
+#if !MAC
         using (var b = new Bitmap((int)g.W, (int)g.H, PixelFormat.Format32bppRgb)) { using (var q = Graphics.FromImage(b)) { IntPtr dc = q.GetHdc(); PrintWindow(g.Handle, dc, 3); q.ReleaseHdc(dc); } b.Save(a[1], ImageFormat.Png); }
+#else
+        Sk.Save(g.win, a[1]);
+#endif
     }
+#if MAC
+    static void Wait_() { }
+#else
+    static void Wait_() { DwmFlush(); }
+#endif
     bool tagged; void State_(string s) {
         set["keys"] = new J(); set["theme"] = theme; booted = 1; lastKey = true; Action<string, bool> tip = (id, low) => { tipId = id; tipOn = 0; };
         switch (s) {
             case "menu": OpenHead(2); menus[0].on = 0; OpenSub(0); menus[1].on = 0; OpenSub(1); break; case "edit": OpenHead(1); break; case "view": OpenPrefs("view"); break; case "keys": OpenPrefs("keys"); break; case "play": OpenPrefs("play"); break; case "anal": OpenPrefs("analysis"); break;
             case "ask": Forget(AskBox("New playlist", "", "Playlist")); break; case "del": Forget(AskBox("Delete playlist", "Delete \"" + lists[0].name + "\" (" + Tracks(lists[0].ids.Count) + ")? This can't be undone.\nYour music files will not be deleted.", null)); break; case "about": About(); break; case "tip": tip("beatReset", true); break; case "tip2": tip("orderShuffle", false); break;
-            case "find": OpenSearch(); seek.Put("feat"); break; case "findoff": OpenSearch(); seek.Put("feat"); BlurSearch(); break; case "drag": tagged = true; break; case "splash": splash = true; break; case "news": offer = "1.9.0"; break; case "drop": dropping = true; break;
+            case "find": OpenSearch(); seek.Put("feat"); break; case "findoff": OpenSearch(); seek.Put("feat"); BlurSearch(); break; case "drag": tagged = true; break; case "splash": splash = true; break; case "news": offer = "1.9.1"; break; case "drop": dropping = true; break;
         }
     }
 }

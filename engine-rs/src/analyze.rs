@@ -612,7 +612,7 @@ pub fn recheck(src: &str, out: &Path, title: &str, asked: &Asked) -> Result<bool
 
 /// 곡 길이를 돌려준다. fix: 사용자의 박자 보정 (beats::refit). keep: 같은 버전의 결과가 있으니 스펙트로그램은 다시 만들지 않는다. auto: 이미 찾아 둔 (박들, 템포가 고정인지, BPM)
 #[allow(clippy::too_many_arguments)]
-pub fn analyze(src: &str, out: &Path, title: &str, progress: &dyn Fn(u32, &str), playable: &dyn Fn(Value), fix: (f64, i32), keep: bool, auto: Option<(Vec<f64>, bool, f64)>, asked: &Asked) -> Result<f64, Quit> {
+pub fn analyze(src: &str, out: &Path, title: &str, progress: &dyn Fn(u32, &str), playable: &(dyn Fn(Value) + Sync), fix: (f64, i32), keep: bool, auto: Option<(Vec<f64>, bool, f64)>, asked: &Asked) -> Result<f64, Quit> {
     std::fs::create_dir_all(out).map_err(|e| crate::util::said(&e))?;
     progress(3, "Reading audio");
     let y = decoded(src, asked)?;
@@ -621,10 +621,13 @@ pub fn analyze(src: &str, out: &Path, title: &str, progress: &dyn Fn(u32, &str),
     let size = y[0].len();
     let dur = size as f64 / SR as f64;
     let mono = mono(y);
-    let (lufs_m, lufs_s, lufs_i) = std::thread::scope(|s| {
-        let loud = s.spawn(|| {
-            crate::util::set_priority(true);
-            loudness(y, asked)
+    let (lufs_m, lufs_s, lufs_i, peak) = std::thread::scope(|s| {
+        let loud = s.spawn(|| -> Result<_, Quit> {
+            let (m, s, i) = loudness(y, asked)?;
+            let top = y.iter().flatten().fold(0.0f32, |a, b| a.max(b.abs()));
+            let peak = round_to((20.0 * (top + 1e-9).log10()) as f64, 1);
+            playable(json!({"lufs": i, "peak": peak})); // 음량 맞추기가 이 값을 기다렸다가 소리를 낸다
+            Ok((m, s, i, peak))
         });
         if !(keep && store::has(out, "spec")) {
             write_spectrogram(out, &mono, asked)?;
@@ -632,8 +635,6 @@ pub fn analyze(src: &str, out: &Path, title: &str, progress: &dyn Fn(u32, &str),
         loud.join().unwrap_or_else(|_| Err("Analysis failed.".into()))
     })?;
     crate::util::clock("spectrogram + loudness");
-    let top = y.iter().flatten().fold(0.0f32, |a, b| a.max(b.abs()));
-    let peak = round_to((20.0 * (top + 1e-9).log10()) as f64, 1);
     playable(json!({"dur": round_to(dur, 3), "lufs": lufs_i, "peak": peak})); // 여기까지면 스펙트로그램을 보여 줄 수 있다. 나머지 패널은 분석이 끝나면 채워진다
 
     progress(12, "Building waveform");

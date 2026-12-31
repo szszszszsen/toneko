@@ -1,6 +1,10 @@
 // FFmpeg과 .NET을 Rust에서 부르기 쉽게 감싼 것.
 // FFmpeg의 구조체 모양은 헤더(include)에서 오고, 함수는 처음 쓸 때 av 폴더의 dll에서 찾는다. dll의 이름에는 해시가 붙어 있어 앞부분으로 찾는다.
+#ifdef _WIN32
 #include <windows.h>
+#else
+#define _snprintf snprintf
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,7 +24,9 @@
 
 // ---------- dll ----------
 enum { UTIL, CODEC, FORMAT, SWR, SWS, LIBS };
+#ifdef _WIN32
 static const wchar_t *NAMES[LIBS] = { L"avutil-60*.dll", L"avcodec-62*.dll", L"avformat-62*.dll", L"swresample-6*.dll", L"swscale-9*.dll" };
+#endif
 #define ALL(X) \
     X(UTIL, av_strerror) X(UTIL, av_log_set_level) X(UTIL, av_dict_get) X(UTIL, av_dict_set) X(UTIL, av_dict_free) X(UTIL, av_frame_alloc) X(UTIL, av_frame_free) \
     X(UTIL, av_frame_get_buffer) X(UTIL, av_get_sample_fmt_name) X(UTIL, av_get_bytes_per_sample) X(UTIL, av_channel_layout_compare) \
@@ -33,6 +39,7 @@ static const wchar_t *NAMES[LIBS] = { L"avutil-60*.dll", L"avcodec-62*.dll", L"a
     X(FORMAT, av_read_frame) X(FORMAT, av_seek_frame) \
     X(SWR, swr_alloc_set_opts2) X(SWR, swr_init) X(SWR, swr_free) X(SWR, swr_convert) X(SWR, swr_get_out_samples) \
     X(SWS, sws_alloc_context) X(SWS, sws_free_context) X(SWS, sws_scale_frame)
+#ifdef _WIN32
 #define DECL(lib, f) static __typeof__(&f) p_##f;
 ALL(DECL)
 
@@ -58,6 +65,12 @@ static BOOL CALLBACK load(PINIT_ONCE o, PVOID a, PVOID *b) {
 }
 void tk_folder(const wchar_t *w) { wcsncpy(folder, w, MAX_PATH * 2 - 1); }
 int tk_load(void) { InitOnceExecuteOnce(&once, load, NULL, NULL); return loaded; }
+#else   // 맥에서는 FFmpeg이 엔진 안에 들어 있다
+#define DECL(lib, f) static __typeof__(&f) p_##f = f;
+ALL(DECL)
+static const int loaded = 1;
+int tk_load(void) { p_av_log_set_level(AV_LOG_QUIET); return 1; }
+#endif
 void tk_why(int e, char *to, int cap) { if (!loaded || p_av_strerror(e, to, cap) < 0) _snprintf(to, cap, "Error %d", e); to[cap - 1] = 0; }
 int tk_invalid(int e) { return e == AVERROR_INVALIDDATA; }
 
@@ -236,6 +249,7 @@ int tk_cover(const char *path, const char *art, int most, uint8_t **data) {
 }
 void tk_free(void *p) { free(p); }
 
+#ifdef _WIN32
 // ---------- .NET ----------
 // output.dll의 Bridge.Start(string)을 부른다. 그쪽이 함수들의 주소를 table에 적어 준다
 typedef struct Obj { void **v; } Obj;
@@ -253,3 +267,4 @@ int tk_net(const wchar_t *dll, void **table) {
     r = ((HRESULT(STDMETHODCALLTYPE *)(Obj *, const wchar_t *, const wchar_t *, const wchar_t *, const wchar_t *, DWORD *))host->v[11])(host, dll, L"TonekoNative.Bridge", L"Start", arg, &ret);
     return r < 0 ? r : (int)ret;
 }
+#endif

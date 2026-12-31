@@ -12,6 +12,7 @@ using System.Globalization; using System.IO; using System.Reflection; using Syst
 [StructLayout(LayoutKind.Sequential)] struct Arc { public F2 to, size; public float angle; public int sweep, large; }
 [StructLayout(LayoutKind.Sequential)] unsafe struct Run { public IntPtr face; public float size; public int count; public ushort* glyphs; public float* advances; public void* offsets; public int sideways, bidi; }
 
+#if !SKIA   // 맥판은 mac\ui\skia.cs의 V를 쓴다
 static unsafe class V {   // COM 함수를 표의 번호로 부른다
     static class Of<T> { public static readonly Dictionary<long, T> known = new Dictionary<long, T>(); public static long last; public static T fn; }   // 바로 앞에 부른 것은 표를 뒤지지 않는다
     public static T F<T>(IntPtr o, int n) where T : class {
@@ -21,6 +22,7 @@ static unsafe class V {   // COM 함수를 표의 번호로 부른다
     }
     public static void Ok(int hr) { if (hr < 0) Marshal.ThrowExceptionForHR(hr); }
 }
+#endif
 delegate void Do0(IntPtr o); delegate int Hr0(IntPtr o); delegate int HrPP(IntPtr o, IntPtr a, out IntPtr r);
 delegate void SetI(IntPtr o, int v); delegate void SetF(IntPtr o, float v); delegate void SetM(IntPtr o, ref M32 m); delegate void SetC(IntPtr o, ref F4 c);
 delegate int MkHwnd(IntPtr o, ref RtProps a, ref HwndProps b, out IntPtr r); delegate int MkOut(IntPtr o, out IntPtr r);
@@ -66,16 +68,27 @@ unsafe delegate int GetPlaces(IntPtr o, char* s, ushort* map, ushort* tp, int n,
 delegate void DRound(IntPtr o, ref RR r, IntPtr br, float w, IntPtr st);
 
 unsafe partial class Full : Form {
+#if SKIA
+    static int D2D1CreateFactory(int type, ref Guid id, IntPtr opt, out IntPtr f) { return Sk.Factory(out f); } static int DWriteCreateFactory(int type, ref Guid id, out IntPtr f) { return Sk.Factory(out f); }
+#else
     [DllImport("d2d1.dll")] static extern int D2D1CreateFactory(int type, ref Guid id, IntPtr opt, out IntPtr f);
     [DllImport("dwrite.dll")] static extern int DWriteCreateFactory(int type, ref Guid id, out IntPtr f);
+#endif
+#if !MAC
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, int f);
     [DllImport("dwmapi.dll")] static extern int DwmFlush();
     [DllImport("user32.dll")] static extern uint MsgWaitForMultipleObjectsEx(uint n, IntPtr h, uint ms, uint mask, uint flags);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
     [DllImport("gdi32.dll")] static extern int GetDeviceCaps(IntPtr dc, int i);
+#endif
     const int SB = 160, SFPS = 50, CHUNK = 1000, LOWS = 60, NB = 44, SEG = 36, STRIP = 32, END = 8192; const double CX = 334, CY = 500, PI = Math.PI, EDGE = 36, TOP = 37, GL = 64, GAP = 17, ROW = 24;
     static readonly CultureInfo inv = CultureInfo.InvariantCulture;
+#if MAC
+    const string SYS = "System", SYSUP = "SYSTEM";
+#else
+    const string SYS = "Windows", SYSUP = "WINDOWS";   // 소리가 나가는 기본 장치를 부르는 이름
+#endif
 
     // ---------- 자료 ----------
     Dictionary<string, string> P = new Dictionary<string, string>(); string dir; int[] ramp = new int[256]; double T, PPS = 165, vuMin = -48; double[] userCols; bool dying;
@@ -93,13 +106,18 @@ unsafe partial class Full : Form {
     Full(string home, string dir, int w, int h, string theme) {
         this.home = home; this.dir = dir; if (home != null && File.Exists(home + "/ui.txt")) foreach (var l in File.ReadAllLines(home + "/ui.txt")) { int i = l.IndexOf('='); if (i > 0) keepsake[l.Substring(0, i)] = l.Substring(i + 1); }
         double v; if (double.TryParse(Recall("volume"), NumberStyles.Float, inv, out v)) volume = Clamp(v, 0, 100); if (Array.IndexOf(MODES, Recall("mode")) >= 0) mode = Recall("mode"); view = Recall("view"); playing = Recall("playing"); this.theme = theme ?? Recall("theme") ?? "pink"; if (!THEMES.ContainsKey(this.theme)) this.theme = "pink";
-        Text = "Toneko"; dp = DeviceDpi / 96.0; if (home == null) { ClientSize = new Size(w, h); StartPosition = FormStartPosition.Manual; Location = new Point(40, 40); } else { Size = new Size((int)(1440 * dp), (int)(850 * dp)); MinimumSize = new Size((int)(800 * dp), (int)(480 * dp)); using (var i = Assembly.GetExecutingAssembly().GetManifestResourceStream("icon.ico")) if (i != null) base.Icon = new System.Drawing.Icon(i); } ImeMode = ImeMode.Disable; AllowDrop = home != null; if (home != null) StartPosition = FormStartPosition.CenterScreen;
+        Text = "Toneko"; dp = DeviceDpi / 96.0; if (home == null) { ClientSize = new Size(w, h); StartPosition = FormStartPosition.Manual; Location = new Point(40, 40); } else { Size = new Size((int)(1440 * dp), (int)(850 * dp)); MinimumSize = new Size((int)(800 * dp), (int)(480 * dp)); Icon_(); } ImeMode = ImeMode.Disable; AllowDrop = home != null; if (home != null) StartPosition = FormStartPosition.CenterScreen;
         SetStyle(ControlStyles.Opaque | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true); seek.changed = Filter; Actions(); Colors(); Setup(); Sized(); modal = new System.Windows.Forms.Timer { Interval = 15 }; modal.Tick += (o, e) => { if (Ms() - drawnAt > 12) Frame_(); };
         SizeChanged += (o, e) => { if (WindowState == FormWindowState.Minimized) { if (!lost && frames > 0) Trim(0); return; } if (ClientSize.Width > 0) try { Sized(); } catch (COMException x) { if (!Gone(x.ErrorCode)) throw; lost = dirty = true; } };
         MouseMove += (o, e) => Moved(e); MouseLeave += (o, e) => { mx = my = px = py = -1; Hover(null); dirty = true; }; MouseDown += (o, e) => Down(e); MouseUp += (o, e) => Up(e); MouseDoubleClick += (o, e) => Twice(e); MouseWheel += (o, e) => Wheel_(e); KeyUp += (o, e) => { if (moving != null && moving.on) { moving.copy = (ModifierKeys & Keys.Control) != 0; TrackDrag(); } }; Deactivate += (o, e) => { if (home == null) return; EndDrag(); CloseMenu(0); HideTip(); EndComp(); dirty = true; };
         DragEnter += (o, e) => Over(e); DragOver += (o, e) => Over(e); DragLeave += (o, e) => { dropAt = -1; dropping = false; dirty = true; }; DragDrop += (o, e) => Dropped(e);
-        FormClosing += (o, e) => { dying = true; RemoveProp(Handle, MARK); KeepPos(); Hide(); };
+        FormClosing += (o, e) => { dying = true; Unmark(); KeepPos(); Hide(); };
     }
+#if MAC
+    void Icon_() { } void Unmark() { }
+#else
+    void Icon_() { using (var i = Assembly.GetExecutingAssembly().GetManifestResourceStream("icon.ico")) if (i != null) base.Icon = new System.Drawing.Icon(i); } void Unmark() { RemoveProp(Handle, MARK); }
+#endif
     void Theme(string id) { theme = THEMES.ContainsKey(id) ? id : "pink"; Remember("theme", theme); Colors(); foreach (var t in tiles.Values) Marshal.Release(t); tiles.Clear(); DropStage(); Sized(); Wake(); }
     double awake, settle; protected override bool ShowWithoutActivation { get { return Environment.GetEnvironmentVariable("TONEKO_PORT") != null; } } void Wake(double ms = 0) { dirty = true; awake = Math.Max(awake, Ms() + ms); }
 
@@ -281,6 +299,9 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
     static string First(int font) { return FONTS[font][0]; }
     IntPtr Face(string name) {
         IntPtr f, file; if (faces.TryGetValue(name, out f)) return f;
+#if MAC
+        string near; if (MACFONT.TryGetValue(name, out near)) { f = Face(near); if (f != IntPtr.Zero) return faces[name] = f; }
+#endif
         if (name[0] == '@') {
             var q = name.Substring(1).Split('|'); IntPtr all, fam, font; int i, ok; V.Ok(V.F<GetColl>(dw, 3)(dw, out all, 0)); V.Ok(V.F<FindFam>(all, 5)(all, q[0], out i, out ok)); if (ok == 0) { Marshal.Release(all); return faces[name] = IntPtr.Zero; }
             V.Ok(V.F<GetFam>(all, 4)(all, i, out fam)); V.Ok(V.F<Match>(fam, 7)(fam, int.Parse(q[1]), q.Length > 2 ? int.Parse(q[2]) : 5, 0, out font)); V.Ok(V.F<MkOut>(font, 13)(font, out f)); Marshal.Release(font); Marshal.Release(fam); Marshal.Release(all); return faces[name] = f;
@@ -714,7 +735,7 @@ static double Db(double v, int i) { return v / 255 * 75 - 85 - 3 * Math.Log(HZ(i
         double vx = 445 + volume * vw / 100; Line(440, cy, LR, cy, Ink("line"), 2); Line(440, cy, vx, cy, Ink(K > 0 ? "pink" : "ink"), 3); Fader(vx, cy); Hit_(436, 960 + LB, vw + 18, 34, (a, b) => SetVolume((a - 445) / vw * 100), true).tip = "volume"; if (D != null) Hit_(60, 1040 + LB, LW + 8, 28, (a, b) => Seek((a - GL) / LW * dur), true);
         var s = Song_; if (message != "") Txt(Fit(message, LW, 14), GL, 1024 + LB, 14, Ink("mark"));
         else if (s != null) {
-            double wide = LW - 150; if (!string.IsNullOrEmpty(aNote)) { const string OTHER = "WINDOWS OUTPUT"; double r = LR - Math.Max(100, Wide(Fmt(dur) + " / " + Fmt(dur), 14)) - 14, w = Wide(OTHER, 12, false, 1); Txt(OTHER, r, 1024 + LB, 12, Ink("mark"), false, 1, 2); wide = r - w - 16 - GL; }   // 고른 장치 대신 Windows 기본 출력으로 나가는 중
+            double wide = LW - 150; if (!string.IsNullOrEmpty(aNote)) { const string OTHER = SYSUP + " OUTPUT"; double r = LR - Math.Max(100, Wide(Fmt(dur) + " / " + Fmt(dur), 14)) - 14, w = Wide(OTHER, 12, false, 1); Txt(OTHER, r, 1024 + LB, 12, Ink("mark"), false, 1, 2); wide = r - w - 16 - GL; }   // 고른 장치 대신 Windows 기본 출력으로 나가는 중
             string title = Fit(s.title, wide, 14, 0), by_ = ""; double tw = Wide0(title, 14), room = wide - tw, dash = Wide0(" - ", 14), at = GL, y = 1024 + LB; if (s.artist != "" && room > 60) { by_ = Fit(s.artist, room - dash, 14, 0); double bw = Wide0(by_, 14); at += bw + dash; if (K == 0) Txt(by_ + " - ", GL, y, 14, Ink("ink")); else { Txt(by_, GL, y, 14, Ink("ink"), false, 0, 0, -1, 1, bw); Txt("-", (GL + Math.Min(bw, Wide(by_, 14)) + at) / 2, y, 14, Ink("ink"), false, 0, 1); } } Txt(title, at, y, 14, Ink("ink"), false, 0, 0, -1, 1, K > 0 ? tw : 0); }
         else if (lib.Count == 0 && booted > 0) Txt("Drop music files or folders into this window", GL, 1024 + LB, 14, Ink("mark")); Line(GL, by, LR, by, Ink("line"), 2);
     }
@@ -773,6 +794,7 @@ static double Db(double v, int i) { return v / 255 * 75 - 85 - 3 * Math.Log(HZ(i
         else if (l < 0 && listed) { var q = menus[0]; if (ux < q.x - 24 || ux > q.x + q.w + 24 || uy < q.y - 40 || uy > q.y + q.h + 24) CloseMenu(0); }
         if (l >= 0) { int i = menus[l].on = ItemAt(menus[l], ux, uy); if (i >= 0) { m.to = menus[l].items[i].drop; m.toName = m.to == "" ? "new playlist" : m.to == null ? null : ListOf(m.to).name; } } else { if (menus.Count > 0) menus[0].on = -1; m.over = !name && mx >= LX - 20 && mx <= LX + LWD + 20 && my >= LY - 24 && my <= LY + LH + 40; if (m.over && filter == "") m.at = GapAt(Clamp(my, LY, LY + LH - 1)); } Cursor = m.at < 0 && m.to == null ? Cursors.No : m.copy && m.to != null ? CopyHand : Fist;
     }
+#if !MAC
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryEx(string f, IntPtr z, int how); [DllImport("user32.dll")] static extern IntPtr LoadCursor(IntPtr m, IntPtr id); [StructLayout(LayoutKind.Sequential)] struct IconInfo { public int icon, x, y; public IntPtr mask, color; } [DllImport("user32.dll")] static extern bool GetIconInfo(IntPtr h, out IconInfo i); [DllImport("user32.dll")] static extern IntPtr CreateIconIndirect(ref IconInfo i);
     Cursor copyHand, fist; Cursor CopyHand { get { if (copyHand == null) { IntPtr h = LoadCursor(LoadLibraryEx("ole32.dll", IntPtr.Zero, 0x802), (IntPtr)3); copyHand = h == IntPtr.Zero ? Cursors.Default : new Cursor(h); } return copyHand; } }
     Cursor Fist { get { if (fist == null) fist = MakeFist(); return fist; } }
@@ -783,6 +805,7 @@ static double Db(double v, int i) { return v / 255 * 75 - 85 - 3 * Math.Log(HZ(i
         }
     }
     [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr h); [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+#endif
     void DragScroll() {   // 가장자리에 대고 있으면 커서를 움직이지 않아도 계속 밀린다. 멀수록 빠르다
         bool mv = moving != null && moving.on; if (!mv && !(boxing != null && boxing.on)) return; double y = my, over = y < LY + 14 ? y - LY - 14 : y > LY + LH - 14 ? y - LY - LH + 14 : 0, was = scroll; if (over == 0 || mv && moving.at < 0) return; scroll = Clamp(scroll + Math.Sign(over) * Math.Min(900, 120 + Math.Abs(over) * 14) * dt, 0, MaxScroll); if (scroll == was) return; dirty = true; if (mv) TrackDrag(); else { boxing.to = my + scroll; BoxPick(); }
     }
@@ -807,9 +830,11 @@ static double Db(double v, int i) { return v / 255 * 75 - 85 - 3 * Math.Log(HZ(i
     void Modal(Action f) { modals++; modal.Start(); try { f(); } finally { if (--modals == 0) modal.Stop(); dirty = true; } }   // 다른 창이 떠 있거나 창을 끄는 동안에도 화면은 움직인다
     void Frame_() { if (drawing || dying || WindowState == FormWindowState.Minimized) return; drawing = true; try { double t = Ms(); dt = Math.Min(0.1, (t - drawnAt) / 1000); drawnAt = t; if (lost) Rebuild(); if (cutDirty) { cutDirty = false; Sized(); } Paint_(); if (t >= trimAt) { Trim(1000); if (tidy) { tidy = false; GC.Collect(); } } double d = Ms() - t; frames++; spent += d; worst = Math.Max(worst, d); } catch (COMException x) { if (!Gone(x.ErrorCode)) throw; lost = dirty = true; Thread.Sleep(50); } finally { drawing = false; } }
     int frames; double spent, worst;
+#if !MAC
     protected override void WndProc(ref Message m) {
         if (ImeMessage(ref m) || m.Msg == 0x4a && Handed(ref m)) return; if (m.Msg == 0x112 && ((int)m.WParam & 0xfff0) == 0xF100 && m.LParam == IntPtr.Zero) return;   // Alt나 F10만 누르면 창이 멈춘 채 메뉴를 기다리게 된다
         if (m.Msg == 0x14 && frames == 0) { var v = Rgb(S("c_bg")); using (var g = Graphics.FromHdc(m.WParam)) g.Clear(Color.FromArgb((int)v[0], (int)v[1], (int)v[2])); m.Result = (IntPtr)1; return; } if (m.Msg == 0x231) { modals++; modal.Start(); } base.WndProc(ref m); if (m.Msg == 0x232 && modals > 0 && --modals == 0) modal.Stop(); if (m.Msg == 0x0f) dirty = true; if (m.Msg == 7 || m.Msg == 0x281) ImmAssociateContextEx(Handle, IntPtr.Zero, imeOn ? 0x10 : 0); }
+#endif
 
     // 그림 비교용: 저장해 둔 한 순간을 그대로 놓는다
     void Files(string d) {

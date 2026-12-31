@@ -33,9 +33,11 @@ class Ui : SynchronizationContext {   // 뒤에서 하던 일의 다음 차례�
     public override void Send(SendOrPostCallback d, object s) { on.Invoke((Action)(() => d(s))); }
     public override SynchronizationContext CreateCopy() { return this; }
 }
+#if !MAC
 [ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IPick {
     [PreserveSig] int Show(IntPtr w); void a(); void b(); void c(); void d(); void e(); void SetOptions(int o); void GetOptions(out int o); void f(); void g(); void h(); void i(); void j(); void j2(); void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string s); void k(); void l(); void GetResult([MarshalAs(UnmanagedType.IUnknown)] out object r); }
 [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IItem { void a(); void b(); void GetName(uint kind, [MarshalAs(UnmanagedType.LPWStr)] out string s); }
+#endif
 
 // ---------- 재생과 목록. web\app.js와 같은 규칙이다 ----------
 partial class Full {
@@ -50,12 +52,14 @@ partial class Full {
 
     // ---------- 통신 ----------
     string url, home; Process host; bool closing;
+#if !MAC
     static byte[] Call(string u, string body, out int code) {
         var r = (HttpWebRequest)WebRequest.Create(u); r.Proxy = null; r.ServicePoint.Expect100Continue = false; r.ServicePoint.UseNagleAlgorithm = false; r.Timeout = 60000;
         if (body != null) { r.Method = "POST"; r.ContentType = "application/json"; var b = Encoding.UTF8.GetBytes(body); r.ContentLength = b.Length; using (var q = r.GetRequestStream()) q.Write(b, 0, b.Length); }
         HttpWebResponse a; try { a = (HttpWebResponse)r.GetResponse(); } catch (WebException e) { a = e.Response as HttpWebResponse; if (a == null) throw; }
         using (a) using (var i = a.GetResponseStream()) { code = (int)a.StatusCode; var m = new MemoryStream(a.ContentLength > 0 ? (int)a.ContentLength : 0); i.CopyTo(m); return m.Length == m.Capacity ? m.GetBuffer() : m.ToArray(); }
     }
+#endif
     Task<byte[]> Take(string path) { string u = url + path; return Task.Run(() => { int c; try { var b = Call(u, null, out c); return c == 200 ? b : null; } catch (Exception) { return null; } }); }   // 없는 파일이면 null
     Task<J> Ask(string path, J body = null) { string u = url + path, b = body == null ? null : J.Write(body); return Task.Run(() => { int c; var r = (J)J.Parse(Encoding.UTF8.GetString(Call(u, b, out c))); r["status"] = (double)c; return r; }); }
     static J Obj(params object[] kv) { var r = new J(); for (int i = 0; i < kv.Length; i += 2) r[(string)kv[i]] = kv[i + 1]; return r; }
@@ -146,7 +150,7 @@ partial class Full {
     PlayList ListOf(string id) { return lists.Find(l => l.id == id) ?? (lists.Count > 0 ? lists[0] : new PlayList { id = "", name = "" }); }
     List<Song> Known(IEnumerable<string> ids) { var r = new List<Song>(); Song s; foreach (var i in ids) if (lib.TryGetValue(i, out s)) r.Add(s); return r; } List<Song> Full_() { return Known(ListOf(view).ids); } List<Song> PlaySongs() { return Known(ListOf(playing).ids); }
     double MaxScroll { get { return Math.Max(0, songs.Count * ROW - LH); } }
-    void ApplyView() { var words = filter.ToLowerInvariant().Split((char[])null, StringSplitOptions.RemoveEmptyEntries); songs = Full_(); if (words.Length > 0) songs = songs.FindAll(s => { string t = (s.title + "\n" + s.artist + "\n" + s.album + "\n" + s.path.Substring(s.path.LastIndexOf('\\') + 1)).ToLowerInvariant(); return words.All(w => t.Contains(w)); }); total = songs.Sum(s => s.dur); var ids = new HashSet<string>(songs.Select(s => s.id)); sel.IntersectWith(ids); if (cursor != null && !ids.Contains(cursor)) cursor = null; scroll = Clamp(scroll, 0, MaxScroll); Wake(); }
+    void ApplyView() { var words = filter.ToLowerInvariant().Split((char[])null, StringSplitOptions.RemoveEmptyEntries); songs = Full_(); if (words.Length > 0) songs = songs.FindAll(s => { string t = (s.title + "\n" + s.artist + "\n" + s.album + "\n" + s.path.Substring(s.path.LastIndexOf(Path.DirectorySeparatorChar) + 1)).ToLowerInvariant(); return words.All(w => t.Contains(w)); }); total = songs.Sum(s => s.dur); var ids = new HashSet<string>(songs.Select(s => s.id)); sel.IntersectWith(ids); if (cursor != null && !ids.Contains(cursor)) cursor = null; scroll = Clamp(scroll, 0, MaxScroll); Wake(); }
     static Song ToSong(J s) { return new Song { id = s.S("id"), title = s.S("title"), artist = s.S("artist"), album = s.S("album"), albumArtist = s.S("albumArtist"), track = s.S("track"), disc = s.S("disc"), path = s.S("path"), codec = s.S("codec"), profile = s.S("profile"), ext = s.S("ext"), rate = s.S("rate"), ch = s.S("channels"), dur = s.N("dur"), kbps = s.N("kbps"), bpm = s.N("bpm"), key = s.ContainsKey("key") ? (int)s.N("key") : -1, lossless = s.B("lossless") }; }
     const string LOST = "Internal server stopped. Please restart Toneko.";   // 다시 이어지면 지운다. 컴퓨터가 절전에서 깨어날 때 잠깐 끊길 수 있다
     double marks;   // 받아 둔 키와 BPM의 번호
@@ -172,11 +176,15 @@ partial class Full {
         if (r.N("count") > 0) { if (kind != "playlist") Push(before); else { await Refresh(false); ShowList(r.S("list")); } }
     }
     static readonly string MUSIC = "*.mp3;*.wav;*.flac;*.ogg;*.oga;*.opus;*.m4a;*.m4b;*.aac;*.aif;*.aiff;*.wma;*.ape;*.wv;*.tta;*.mp2;*.mka;*.m3u;*.m3u8;*.mp4";
+#if !MAC
+    string PickFolder() { var p = (IPick)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("dc1c5a9c-e88a-4dde-a5a1-60f82a20aef7"))); p.SetOptions(0x20 | 0x40); if (p.Show(Handle) != 0) return null; object r; string s; p.GetResult(out r); ((IItem)r).GetName(0x80058000, out s); return s; }
+    static void Browse(string url) { Process.Start(url); } static void ShowFile(string path) { Process.Start("explorer.exe", "/select,\"" + path + "\"").Dispose(); } static string KeyName(string k) { return k; }
+#endif
     void Open(string kind) {
         if (choosing) return; choosing = true; string[] got = null;
         try {
             Modal(() => {
-                if (kind == "folder") { var p = (IPick)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("dc1c5a9c-e88a-4dde-a5a1-60f82a20aef7"))); p.SetOptions(0x20 | 0x40); if (p.Show(Handle) == 0) { object r; string s; p.GetResult(out r); ((IItem)r).GetName(0x80058000, out s); got = new[] { s }; } return; }
+                if (kind == "folder") { string s = PickFolder(); if (s != null) got = new[] { s }; return; }
                 using (var d = new OpenFileDialog { Multiselect = kind != "playlist", Filter = kind == "playlist" ? "Playlist (*.m3u8;*.m3u)|*.m3u8;*.m3u" : "Music|" + MUSIC + "|All files (*.*)|*.*" }) if (d.ShowDialog(this) == DialogResult.OK) got = d.FileNames;
             });
         } finally { choosing = false; }
@@ -206,7 +214,7 @@ partial class Full {
         int turn = ++loadTurn; loading = from; var s = PlaySongs(); bool any = mode == "random" || mode == "shuffle"; var way = new List<Song>(); int back = 0, at = Beside(s, from, 1);
         if (back_) { int b = Beside(s, from, -1); if (any && history.Count > 0) way.AddRange(Known(Enumerable.Reverse(history))); else for (int i = 0, z = mode == "repeat" ? s.Count : b + 1; i < z; i++) way.Add(s[((b - i) % s.Count + s.Count) % s.Count]); back = way.Count; }
         if (any) way.AddRange(s.OrderBy(v => (mode == "shuffle" && played.Contains(v.id) ? 1 : 0) + dice.NextDouble())); else for (int i = 0, z = mode == "repeat" ? s.Count : s.Count - at; i < z; i++) way.Add(s[(at + i) % s.Count]);
-        var skip = new HashSet<string>(dead); string lib_ = home + "\\library\\"; int k = await Task.Run(() => way.FindIndex(v => !skip.Contains(v.id) && (File.Exists(v.path) || File.Exists(lib_ + v.id + "\\audio.wav")))); if (turn != loadTurn) return; loading = null;
+        var skip = new HashSet<string>(dead); string lib_ = home + "/library/"; int k = await Task.Run(() => way.FindIndex(v => !skip.Contains(v.id) && (File.Exists(v.path) || File.Exists(lib_ + v.id + "/audio.wav")))); if (turn != loadTurn) return; loading = null;
         if (k < 0) { dead.Clear(); Pause_(); return; } string id = way[k].id; if (k < back && any) { int h = history.LastIndexOf(id); if (h >= 0) history.RemoveRange(h, history.Count - h); } Forget(Load(id, true, k < back ? 1 : 2, 0, true));
     }
     void Went(string id) { if (loading != null) return; bool queued = queue.Count > 0 && queue[0] == id; if (queued) queue.RemoveAt(0); if (id == songId && mode == "track" && !queued) { levAt = -1; return; } Forget(Show_(id, 2)); }
@@ -305,7 +313,9 @@ partial class Full {
         sortKey = null; if (await PutList(u.list, u.ids) && (other == null || await PutList(other.id, u.ids2))) { to.Add(was); Toast(label); } else from.Add(u);
     }
     async Task RemoveSongs(HashSet<string> ids) { if (ids.Count == 0) return; int i = songs.FindIndex(s => ids.Contains(s.id)); await SetOrder(Full_().Where(s => !ids.Contains(s.id)), "Removed " + Tracks(ids.Count) + (KeyOf("undo") != "" ? " · " + KeyOf("undo") + " to undo" : "")); if (songs.Count > 0 && sel.Count == 0) Select(songs[(int)Clamp(i, 0, songs.Count - 1)].id); }
+#if !MAC
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] static extern int StrCmpLogicalW(string a, string b);
+#endif
     class By : IComparer<Song> { public Comparison<Song> f; public int Compare(Song a, Song b) { return f(a, b); } }
     void SortBy(string k, int dir = 0) {
         if (dir == 0) dir = sortKey == k ? -sortDir : 1; Comparison<string> c = (a, b) => StrCmpLogicalW(a, b); Func<string, string> end = s => s == "" ? "\uffff" : s; Comparison<Song> f = null;
@@ -317,7 +327,7 @@ partial class Full {
     void RemoveDuplicates() { var seen = new HashSet<string>(); var gone = new HashSet<string>(Full_().Where(s => !seen.Add((s.title + "\n" + s.artist + "\n" + Math.Round(s.dur)).ToLowerInvariant())).Select(s => s.id)); if (gone.Count > 0) Forget(RemoveSongs(gone)); else Toast("No duplicates found."); }
     async Task RemoveDead() { var r = await Ask("/api/dead", Obj("list", view)); var ids = new HashSet<string>(r.L("ids").Cast<string>()); if (ids.Count > 0) await RemoveSongs(ids); else Toast("No missing files."); }
     void ToQueue() { queue.AddRange(songs.Where(s => sel.Contains(s.id)).Select(s => s.id)); planned = null; Toast("Queue: " + Tracks(queue.Count)); }
-    void Reveal(string id) { Song s; if (lib.TryGetValue(id, out s) && File.Exists(s.path)) Process.Start("explorer.exe", "/select,\"" + s.path + "\"").Dispose(); else Toast("Original file not found."); }
+    void Reveal(string id) { Song s; if (lib.TryGetValue(id, out s) && File.Exists(s.path)) ShowFile(s.path); else Toast("Original file not found."); }
     void CopyTracks(bool cut) { var p = Picked(); if (p.Count == 0) return; copied = p.Select(s => s.id).ToList(); try { Clipboard.SetText(string.Join("\r\n", p.Select(s => (s.artist != "" ? s.artist + " - " : "") + s.title))); } catch (ExternalException) { } if (cut) Forget(RemoveSongs(new HashSet<string>(copied))); else Toast("Copied " + Tracks(copied.Count)); }
     async Task PasteTracks() { if (copied.Count == 0) return; var was = ListOf(view).ids.ToList(); int i = cursor == null || filter != "" ? -1 : was.IndexOf(cursor); var out_ = new List<string>(); if (i < 0) i = was.Count - 1; out_.AddRange(was.Take(i + 1).Where(v => !copied.Contains(v))); out_.AddRange(copied); out_.AddRange(was.Skip(i + 1).Where(v => !copied.Contains(v))); string v_ = view; if (!await PutList(view, out_)) return; Push(new Undo { list = v_, ids = was }); sortKey = null; sel = new HashSet<string>(copied); Toast("Pasted " + Tracks(copied.Count)); }
     List<Song> Picked() { return songs.FindAll(s => sel.Contains(s.id)); }
@@ -344,7 +354,7 @@ partial class Full {
     // ---------- 동작과 단축키 ----------
     class Act { public string name, key; public Action fn; } Dictionary<string, Act> ACT = new Dictionary<string, Act>(); void A(string id, string name, string key, Action fn) { ACT[id] = new Act { name = name, key = key, fn = fn }; }
     string KeyOf(string id) { var k = set.O("keys"); object v; return k != null && k.TryGetValue(id, out v) && v is string ? (string)v : ACT[id].key; }
-    static string ShowKey(string k) { return k.Replace("{", "Shift+[").Replace("}", "Shift+]").Replace("ArrowLeft", "←").Replace("ArrowRight", "→").Replace("ArrowUp", "↑").Replace("ArrowDown", "↓").Replace("Delete", "Del").Replace("Num", "Num "); }
+    static string ShowKey(string k) { return KeyName(k).Replace("{", "Shift+[").Replace("}", "Shift+]").Replace("ArrowLeft", "←").Replace("ArrowRight", "→").Replace("ArrowUp", "↑").Replace("ArrowDown", "↓").Replace("Delete", "Del").Replace("Num", "Num "); }
     static readonly HashSet<string> REPEAT = new HashSet<string> { "back", "forward", "back10", "forward10", "back60", "forward60", "volUp", "volDown", "undo", "redo" };
     void Actions() {
         A("open", "Open (replace list and play)", "Ctrl+O", () => Open("replace")); A("addFiles", "Add files", "", () => Open("files")); A("addFolder", "Add folder", "", () => Open("folder")); A("newList", "New playlist", "Ctrl+N", () => Forget(NewList(new List<string>()))); A("removeList", "Remove playlist", "Ctrl+W", () => Forget(DeleteList())); A("nextList", "Next playlist", "Ctrl+Tab", () => TurnList(1)); A("prevList", "Previous playlist", "Ctrl+Shift+Tab", () => TurnList(-1));
@@ -355,9 +365,15 @@ partial class Full {
         A("stopAfter", "Stop after current", "", () => { stopAfter = !stopAfter; Toast(stopAfter ? "Will stop after this track" : "Playback will continue"); }); A("beatEarlier", "Downbeat 1 beat earlier", "[", () => Forget(FixBeats("earlier"))); A("beatLater", "Downbeat 1 beat later", "]", () => Forget(FixBeats("later"))); A("fineEarlier", "Downbeat 1/16 bar earlier", "{", () => Forget(FixBeats("earlier16"))); A("fineLater", "Downbeat 1/16 bar later", "}", () => Forget(FixBeats("later16")));
         A("tempoHalf", "Tempo /2", "", () => Forget(FixBeats("half"))); A("tempoDouble", "Tempo ×2", "", () => Forget(FixBeats("double"))); A("beatReset", "Reset to automatic", "", () => Forget(FixBeats("reset"))); A("fullscreen", "Full screen", "F11", FullScreen); A("onTop", "Always on top", "Alt+A", () => Setting("onTop", !set.B("onTop")));
     }
+#if !MAC
     bool wasMax; void FullScreen() { bool on = FormBorderStyle != FormBorderStyle.None; if (on) wasMax = WindowState == FormWindowState.Maximized; WindowState = FormWindowState.Normal; FormBorderStyle = on ? FormBorderStyle.None : FormBorderStyle.Sizable; if (on || wasMax) WindowState = FormWindowState.Maximized; }
+#else
+    void FullScreen() { Mac.FullScreen(); }
+#endif
+#if !MAC
     [DllImport("user32.dll")] static extern int ToUnicode(uint vk, uint scan, byte[] state, [Out, MarshalAs(UnmanagedType.LPArray)] char[] to, int n, uint how);
     static string Sign(Keys c, bool shift) { var state = new byte[256]; if (shift) state[16] = 128; var to = new char[8]; int n = ToUnicode((uint)c, 0, state, to, 8, 4); return n > 0 && to[0] > ' ' ? new string(to, 0, n) : ""; }
+#endif
     static string Combo(Keys k, bool wide = true) {   // wide: 숫자판이 아닌 화살표와 Delete
         Keys c = k & Keys.KeyCode; bool shift = (k & Keys.Shift) != 0; string s;
         if (!wide && (c == Keys.Left || c == Keys.Right)) s = c == Keys.Left ? "Num4" : "Num6"; else if (c >= Keys.A && c <= Keys.Z) s = c.ToString(); else if (c >= Keys.D0 && c <= Keys.D9 && !shift) s = ((int)c - 48).ToString(); else if (c >= Keys.F1 && c <= Keys.F24) s = c.ToString();

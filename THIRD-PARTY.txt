@@ -19,6 +19,15 @@ VST 3 interfaces (in vst.cs)   MIT                             https://github.co
 DejaVu Sans Mono               DejaVu Fonts License            web/LICENSE_DEJAVU
 Lato                           SIL Open Font License 1.1       web/LICENSE_LATO
 
+The Mac version (Toneko.app) also contains these. It does not contain dav1d, Opus, libiconv, winpthreads or the GCC
+runtime, and its FFmpeg is built from the original source by mac/build.sh.
+
+SkiaSharp 4.159.0              MIT                             https://github.com/mono/SkiaSharp
+Skia (in SkiaSharp)            BSD-3-Clause                    https://skia.org
+HarfBuzzSharp 15.0.0.100       MIT                             https://github.com/mono/SkiaSharp
+HarfBuzz (in HarfBuzzSharp)    MIT                             https://github.com/harfbuzz/harfbuzz
+.NET runtime                   MIT                             https://github.com/dotnet/runtime
+
 Rust libraries (https://crates.io/crates/<name>). Some of them are used only while building.
 
   adler2 2.0.1                 0BSD OR MIT OR Apache-2.0

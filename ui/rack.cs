@@ -48,10 +48,10 @@ partial class Full {
     List<string> VstFolders { get { var l = set.L("vstFolders"); return l != null ? l.OfType<string>().ToList() : plugIn.Keys.ToList(); } }   // 고른 적이 없으면 엔진이 찾은 흔한 폴더들
     async Task SetFolders(List<string> f) { set["vstFolders"] = f.Select(v => (object)v).ToList(); Wake(); await SaveSettings(); await LoadPlugs(); }
     void AddFolder() {
-        if (choosing) return; choosing = true; string got = null; try { Modal(() => { var p = (IPick)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("dc1c5a9c-e88a-4dde-a5a1-60f82a20aef7"))); p.SetOptions(0x20 | 0x40); if (p.Show(Handle) != 0) return; object r; p.GetResult(out r); ((IItem)r).GetName(0x80058000, out got); }); } finally { choosing = false; }
+        if (choosing) return; choosing = true; string got = null; try { Modal(() => { got = PickFolder(); }); } finally { choosing = false; }
         if (got != null) Forget(NewFolder(got));
     }
-    async Task NewFolder(string got) { var f = VstFolders; if (f.Any(v => string.Equals(v.TrimEnd('\\'), got.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))) { Toast("This folder is already in the list."); return; } f.Add(got); await SetFolders(f); RackOp("scan", null); }
+    async Task NewFolder(string got) { var f = VstFolders; if (f.Any(v => string.Equals(v.TrimEnd(System.IO.Path.DirectorySeparatorChar), got.TrimEnd(System.IO.Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))) { Toast("This folder is already in the list."); return; } f.Add(got); await SetFolders(f); RackOp("scan", null); }
     double FolderRows(double y, double l, double w, bool draw) {
         double from = y, bh = LineOf(0, 13) + 14; var folders = VstFolders; if (!draw) return 59 + 30 * Math.Max(1, folders.Count) + 4; bool busy = rackNow.B("busy"); y += 11;
         Word("Plug-in folders", l, y, 19.5, 13, MF, Ink("ink")); Word(busy ? "Scanning " + rackNow.N("done") + " / " + rackNow.N("total") : "64-bit VST and VST3, subfolders too", l, y + 19.5, 17.25, 11.5, MF, Ink(busy ? "mark" : "gray"));

@@ -360,9 +360,8 @@ fn track_key(s: &J) -> (u64, u64) {
 
 /// 손상됐거나 소리가 없는 파일이면 None
 fn read_entry(p: &PathBuf) -> Option<J> {
-    use std::os::windows::fs::MetadataExt;
     let (st, full) = (std::fs::metadata(p).ok()?, resolve(p).ok()?);
-    let sid = sha16(format!("{}|{}|{}", normcase(&full), st.file_size(), (st.last_write_time() as i128 - 116_444_736_000_000_000) * 100).as_bytes());
+    let sid = sha16(format!("{}|{}|{}", normcase(&full), st.len(), crate::os::changed_at(&st)).as_bytes());
     if let Some(e) = state().entries.get(&sid) {
         return Some(e.clone());
     }
@@ -453,26 +452,47 @@ fn sound_of(sid: &str) -> Result<String, String> {
 }
 
 /// 곡 사이 음량 맞추기: 목표 음량까지 올리거나 내리되, 최고점이 0dB를 넘지 않는 만큼만 올린다
-fn gain_of(sid: &str) -> f64 {
+/// 아직 재는 중이면 Err: 끝내 기다리지 못할 때 쓸 값. 큰 곡이라고 보고 작게 잡는다
+fn gain_of(sid: &str) -> Result<f64, f64> {
     static LAST: Mutex<Option<(String, f64)>> = Mutex::new(None);
     let mut last = lock(&LAST);
     let s = match STATE.get().unwrap().try_lock() { // 목록을 디스크에 적는 동안 소리가 기다리지 않게 한다
         Ok(s) => s,
         Err(_) => match &*last {
-            Some((id, v)) if id == sid => return *v,
+            Some((id, v)) if id == sid => return Ok(*v),
             _ => state(),
         },
     };
+    if let Some(norm) = target(&s.settings) {
+        if s.entries.get(sid).is_some_and(|e| !e.contains_key("lufs")) && s.jobs.get(sid).is_some_and(|j| !j.contains_key("error")) {
+            return Err(10f64.powf((norm - LOUD).min(0.0) / 20.0));
+        }
+    }
     let go = || {
-        let (e, norm) = (s.entries.get(sid)?, s.settings.get("norm")?);
-        let norm = norm.as_f64().or_else(|| norm.as_str()?.parse().ok())?; // "off"면 끝
+        let (e, norm) = (s.entries.get(sid)?, target(&s.settings)?);
         let (lufs, peak) = (e.get("lufs")?.as_f64().filter(|v| *v > -70.0)?, e.get("peak")?.as_f64()?);
         let up = if e.get("channels").and_then(Value::as_f64) == Some(1.0) { 3.0 } else { 0.0 }; // 모노 곡은 양쪽에서 함께 나와, 한 채널로 잰 값보다 3dB 크게 들린다
         Some(10f64.powf((norm - lufs - up).min((-peak - up).max(0.0)) / 20.0))
     };
     let v = go().unwrap_or(1.0);
     *last = Some((sid.into(), v));
-    v
+    Ok(v)
+}
+const LOUD: f64 = -6.0; // 큰 곡의 음량(LUFS)
+/// 음량 맞추기의 목표. 꺼져 있으면 None
+fn target(set: &J) -> Option<f64> {
+    let v = set.get("norm")?;
+    v.as_f64().or_else(|| v.as_str()?.parse().ok())
+}
+/// 음량을 맞춰야 하는데 아직 재지 않은 곡이면, 소리를 내기 전에 분석부터 시작해 둔다
+fn measure(sid: &str, background: bool) {
+    let need = {
+        let s = state();
+        target(&s.settings).is_some() && s.entries.get(sid).is_some_and(|e| !e.contains_key("lufs"))
+    };
+    if need {
+        prepare(sid, true, background);
+    }
 }
 
 /// 설정의 DSP 값을 엔진에. 손으로 고친 설정 파일의 이상한 값은 끈 것으로 본다
@@ -493,6 +513,7 @@ fn control(b: &Value) -> Value {
     let (p, n) = (player(), |k: &str| b[k].as_f64().unwrap_or(0.0));
     match b["op"].as_str().unwrap_or("") {
         "open" => {
+            measure(b["id"].as_str().unwrap_or(""), false);
             if let Err(e) = p.play(b["id"].as_str().unwrap_or(""), n("pos"), b["play"] == true) {
                 let mut v = p.view();
                 v["failed"] = e.into();
@@ -501,7 +522,10 @@ fn control(b: &Value) -> Value {
         }
         "seek" => p.seek(n("pos")),
         "volume" => p.set_volume(n("value")),
-        "follow" => p.follow(b["id"].as_str()),
+        "follow" => {
+            measure(b["id"].as_str().unwrap_or(""), true);
+            p.follow(b["id"].as_str())
+        }
         "resume" => p.resume(),
         "pause" => p.pause(),
         _ => {}
@@ -746,6 +770,11 @@ fn run_job(sid: &str) {
     let news = |m: &Value| { // 진행률, 또는 이제 스펙트로그램을 보여 줄 수 있다는 소식
         let mut guard = state();
         let s = &mut *guard;
+        if let Some(Value::Object(info)) = m.get("loud") {
+            s.entries[sid].extend(info.clone());
+            drop(guard);
+            return player().measured();
+        }
         if let Some(Value::Object(info)) = m.get("playable") {
             let e = &mut s.entries[sid];
             let longer = (e["dur"].as_f64().unwrap_or(0.0) - info["dur"].as_f64().unwrap_or(0.0)).abs() > 0.5;

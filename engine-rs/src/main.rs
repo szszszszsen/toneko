@@ -5,24 +5,34 @@
 //! 표준 입력이 닫히면(창이 닫히거나 꺼지면) 끝난다.
 #![windows_subsystem = "windows"]
 
+#[cfg(any(target_os = "macos", feature = "check"))]
+mod ahead;
 mod analyze;
 mod av;
 mod beats;
 mod engine;
 mod http;
 mod kicks;
+#[cfg(any(target_os = "macos", feature = "check"))]
+mod link;
+#[cfg_attr(target_os = "macos", path = "native_mac.rs")]
 mod native;
 mod num;
+#[cfg_attr(windows, path = "os_win.rs")]
+#[cfg_attr(target_os = "macos", path = "os_mac.rs")]
+mod os;
 mod rack;
 mod server;
+#[cfg(any(target_os = "macos", feature = "check"))]
+mod sound;
 mod store;
+#[cfg(any(target_os = "macos", feature = "check"))]
+mod try_it;
 mod turns;
 mod util;
 mod worker;
 
 use std::io::Read;
-use std::os::windows::io::IntoRawHandle;
-use windows_sys::Win32::System::Console::{SetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE};
 
 fn main() {
     let mut args = std::env::args_os().skip(1);
@@ -30,17 +40,15 @@ fn main() {
     match first.to_str().unwrap_or("?") {
         "" => return,
         "--worker" => return worker::run(),
+        #[cfg(any(target_os = "macos", feature = "check"))]
+        "--play" => return try_it::run(args.map(|a| a.to_string_lossy().into_owned()).collect()),
         #[cfg(feature = "check")]
         "--test" => return tests(args.map(|a| a.to_string_lossy().into_owned()).collect()),
         _ => {}
     }
     let home = std::path::PathBuf::from(first);
     if let Ok(f) = std::fs::File::create(home.join("log.txt")) { // 여기와 output.dll이 찍는 글이 모두 이 파일로 간다
-        let h = f.into_raw_handle();
-        unsafe {
-            SetStdHandle(STD_ERROR_HANDLE, h);
-            SetStdHandle(STD_OUTPUT_HANDLE, h);
-        }
+        os::log_to(f);
     }
     if let Err(e) = server::serve(home) {
         eprintln!("{e}");
@@ -76,6 +84,9 @@ fn tests(a: Vec<String>) {
         }
         "cover" => av::cover(src, None, 640)?,
         "probe" => analyze::probe(src)?.to_string().into_bytes(),
+        "sound" => try_it::sound(src),
+        "host" => try_it::host(src),
+        "chain" => try_it::chain(src),
         "levels" => f32s(&analyze::levels(src, &no)?),
         "kicks" => f32s(&kicks::find(src, &no)?),
         "decode" => f32s(&analyze::decode(src, &no)?.concat()),

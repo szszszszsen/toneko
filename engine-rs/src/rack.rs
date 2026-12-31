@@ -1,4 +1,4 @@
-//! 이펙트 랙 관리. 플러그인은 따로 띄운 Toneko Rack.exe(vst.cs)가 돌리고, 여기서는 띄우고, 시키고, 죽으면 되살린다.
+//! 이펙트 랙 관리. 플러그인은 따로 띄운 Toneko Rack(Windows는 vst.cs, 맥은 host)이 돌리고, 여기서는 띄우고, 시키고, 죽으면 되살린다.
 //!
 //! settings["rack"]        다섯 칸. [{key, kind, path, uid, name, vendor, on} 또는 null]
 //! settings["rackOn"]      랙을 켰는지
@@ -6,12 +6,12 @@
 //! library/vst/<key>.state 플러그인마다의 설정값, plugins.json 찾아 둔 플러그인 목록
 //! 랙이 꺼져 있거나 비어 있으면 프로그램을 띄우지 않는다.
 use crate::native::rack as native;
-use crate::util::{lock, normcase, random, spread, J, QUIET};
+use crate::os;
+use crate::util::{lock, normcase, random, spread, J};
 use indexmap::IndexMap;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
-use std::os::windows::process::CommandExt;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -19,7 +19,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const SLOTS: usize = 5;
-const LOW: u32 = 0x4000; // 다른 일에 양보하는 우선순위
 
 #[derive(Clone, PartialEq)]
 struct Slot {
@@ -69,7 +68,11 @@ fn told() {
     }
 }
 fn exe() -> PathBuf {
-    crate::util::here().join("Toneko Rack.exe")
+    #[cfg(feature = "check")]
+    if let Some(p) = std::env::var_os("TONEKO_RACK") {
+        return p.into();
+    }
+    if cfg!(windows) { crate::util::here().join("Toneko Rack.exe") } else { crate::util::here().join("../Helpers/Toneko Rack.app/Contents/MacOS/Toneko Rack") }
 }
 fn scan(f: impl FnOnce(&mut (bool, usize, usize))) {
     f(&mut lock(&SEEN).0);
@@ -103,10 +106,17 @@ fn slots(settings: &J) -> Vec<Slot> {
 }
 
 /// 플러그인이 흔히 설치되는 폴더 중 있는 것
+#[cfg(windows)]
 fn usual() -> Vec<String> {
     let env = |k: &str, or: &str| PathBuf::from(std::env::var(k).unwrap_or(or.into()));
     let (a, b) = (env("CommonProgramFiles", r"C:\Program Files\Common Files"), env("ProgramFiles", r"C:\Program Files"));
     [a.join("VST3"), a.join("VST2"), b.join("VstPlugins"), b.join("Steinberg").join("VstPlugins")].iter().filter(|p| p.is_dir()).map(|p| p.to_string_lossy().into_owned()).collect()
+}
+
+#[cfg(not(windows))]
+fn usual() -> Vec<String> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    ["VST3", "VST"].iter().flat_map(|k| [format!("/Library/Audio/Plug-Ins/{k}"), format!("{home}/Library/Audio/Plug-Ins/{k}")]).filter(|p| Path::new(p).is_dir()).collect()
 }
 
 /// 설정대로 맞춘다. 설정이 바뀔 때마다 불리므로 달라진 것만 시킨다
@@ -190,7 +200,11 @@ impl Rack {
         let name = format!("toneko-rack-{}", random(8));
         let made = std::fs::create_dir_all(folder()).map_err(|e| crate::util::said(&e)).and_then(|_| native::open(&name)).and_then(|_| {
             let err = if std::env::var_os("TONEKO_PORT").is_some() { Stdio::inherit() } else { Stdio::null() };
-            Command::new(exe()).args([&name, &parent().to_string()]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(err).creation_flags(QUIET).spawn().map_err(|e| crate::util::said(&e))
+            let mut c = Command::new(exe());
+            native::lend(&name, &mut c);
+            let p = os::quiet(&mut c).arg(os::parent().to_string()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(err).spawn().map_err(|e| crate::util::said(&e))?;
+            native::lent(p.id());
+            Ok(p)
         });
         let mut p = match made {
             Ok(p) => p,
@@ -250,26 +264,6 @@ impl Rack {
     }
     fn is(&self, pid: u32) -> bool {
         self.host.as_ref().is_some_and(|h| h.pid == pid)
-    }
-}
-
-/// 이 엔진을 띄운 화면 프로그램
-fn parent() -> u32 {
-    use windows_sys::Win32::{Foundation::CloseHandle, System::Diagnostics::ToolHelp::*};
-    unsafe {
-        let (me, h) = (std::process::id(), CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
-        let mut e: PROCESSENTRY32W = std::mem::zeroed();
-        e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-        let (mut more, mut out) = (Process32FirstW(h, &mut e), 0);
-        while more != 0 {
-            if e.th32ProcessID == me {
-                out = e.th32ParentProcessID;
-                break;
-            }
-            more = Process32NextW(h, &mut e);
-        }
-        CloseHandle(h);
-        out
     }
 }
 
@@ -337,8 +331,10 @@ pub fn order(op: &str, key: i64) {
 }
 
 // ---------- 플러그인 찾기 ----------
-/// 64비트 DLL인지. 32비트는 열어 볼 것도 없다
-fn is64(f: &Path) -> bool {
+/// 이 컴퓨터에서 열 수 있는 파일인지. 32비트는 열어 볼 것도 없다
+#[cfg(windows)]
+fn fits(f: &Path) -> bool {
+    use std::io::{Seek, SeekFrom};
     let go = || -> std::io::Result<bool> {
         let (mut h, mut a, mut b, mut c) = (std::fs::File::open(f)?, [0; 2], [0; 4], [0; 6]);
         h.read_exact(&mut a)?;
@@ -350,9 +346,31 @@ fn is64(f: &Path) -> bool {
     };
     go().unwrap_or(false)
 }
+/// 맥: 이 맥의 CPU로 된 것이 들어 있는지 (한 파일에 여러 CPU의 것이 들어 있기도 하다)
+#[cfg(any(not(windows), feature = "check"))]
+#[cfg_attr(windows, allow(dead_code))]
+fn mach(b: &[u8], cpu: u32) -> bool {
+    let int = |at: usize| b.get(at..at + 4).map(|v| u32::from_be_bytes(v.try_into().unwrap()));
+    match int(0) {
+        Some(0xCFFA_EDFE) => int(4).map(u32::swap_bytes) == Some(cpu),
+        Some(m @ (0xCAFE_BABE | 0xCAFE_BABF)) => (0..int(4).unwrap_or(0).min(16) as usize).any(|i| int(8 + i * if m & 1 == 0 { 20 } else { 32 }) == Some(cpu)),
+        _ => false,
+    }
+}
+#[cfg(not(windows))]
+fn fits(f: &Path) -> bool {
+    let mut b = vec![];
+    let _ = std::fs::File::open(f).and_then(|h| h.take(4096).read_to_end(&mut b));
+    mach(&b, if cfg!(target_arch = "aarch64") { 0x0100_000C } else { 0x0100_0007 })
+}
 /// 폴더 모양의 플러그인이면 그 안의 실제 파일
 fn inner(f: &Path) -> Option<PathBuf> {
-    std::fs::read_dir(f.join("Contents").join("x86_64-win")).ok()?.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("vst3")))
+    let mut l = std::fs::read_dir(f.join("Contents").join(if cfg!(windows) { "x86_64-win" } else { "MacOS" })).ok()?.flatten().map(|e| e.path());
+    if cfg!(windows) { l.find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("vst3"))) } else { l.find(|p| fits(p)) }
+}
+/// 폴더 모양의 플러그인인지
+fn bundle(name: &str) -> bool {
+    name.ends_with(".vst3") || cfg!(not(windows)) && name.ends_with(".vst")
 }
 fn files(top: &Path, out: &mut Vec<PathBuf>) {
     let (mut dirs, mut names) = (vec![], vec![]);
@@ -361,15 +379,17 @@ fn files(top: &Path, out: &mut Vec<PathBuf>) {
         if n.starts_with("fl studio") { // FL Studio의 내장 플러그인은 FL Studio 밖에서 쓸 수 없고, 열면 안내 창을 띄운다
             continue;
         }
-        if p.is_dir() { if e.file_type().is_ok_and(|t| !t.is_symlink()) || n.ends_with(".vst3") { dirs.push((p, n)) } } else { names.push((p, n)) }
+        if p.is_dir() { if e.file_type().is_ok_and(|t| !t.is_symlink()) || bundle(&n) { dirs.push((p, n)) } } else { names.push((p, n)) }
     }
     dirs.retain(|(p, n)| { // 폴더 모양의 플러그인. 안쪽은 뒤지지 않는다
-        if n.ends_with(".vst3") && inner(p).is_some() {
+        if bundle(n) && inner(p).is_some() {
             out.push(p.clone());
         }
-        !n.ends_with(".vst3")
+        !bundle(n)
     });
-    out.extend(names.into_iter().filter(|(p, n)| (n.ends_with(".vst3") || n.ends_with(".dll")) && is64(p)).map(|n| n.0));
+    if cfg!(windows) {
+        out.extend(names.into_iter().filter(|(p, n)| (n.ends_with(".vst3") || n.ends_with(".dll")) && fits(p)).map(|n| n.0));
+    }
     for (d, _) in dirs {
         files(&d, out);
     }
@@ -381,7 +401,7 @@ fn sig(f: &Path) -> Option<Value> {
 
 /// 파일 하나를 따로 띄운 프로세스에서 열어 이름을 묻는다. 여기서 죽거나 멈춰도 그 파일만 빠진다
 fn look(f: &str) -> (Vec<Value>, Option<String>) {
-    let Ok(mut p) = Command::new(exe()).args(["--scan", f]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(QUIET | LOW).spawn() else { return (vec![], Some("Stopped working".into())) };
+    let Ok(mut p) = os::humble(&mut Command::new(exe())).args(["--scan", f]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else { return (vec![], Some("Stopped working".into())) };
     let mut out = p.stdout.take().unwrap();
     let (to, from) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -448,7 +468,8 @@ fn find() {
 }
 
 fn inside(f: &str, top: &str) -> bool {
-    normcase(f).starts_with(&format!("{}\\", normcase(top).trim_end_matches('\\')))
+    let cut = std::path::MAIN_SEPARATOR;
+    normcase(f).starts_with(&format!("{}{cut}", normcase(top).trim_end_matches(cut)))
 }
 
 const FIT: [&str; 3] = ["Stereo", "Mono/Stereo", "Mono"];

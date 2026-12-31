@@ -21,7 +21,7 @@ partial class Full {
             await Task.Delay(600000);
         }
     }
-    void OpenPage() { try { Process.Start(PAGE); } catch (Exception) { Toast("Couldn't open the browser."); } }
+    void OpenPage() { try { Browse(PAGE); } catch (Exception) { Toast("Couldn't open the browser."); } }
     // 오른쪽 아래에 뜨는 알림 판. 고를 때까지 떠 있지만, 한 번 뜬 버전은 다음에 켤 때 다시 뜨지 않는다. 창이 열려 있는 동안에는 비켜 있는다
     string offer, newsHeld; double newsGone = -1e9, nx, ny, nw, nh; /* newsGone: 판이 닫힌 때. 두 번 누르면 둘째 것이 그 아래로 가지 않게 */ bool NewsUp { get { return offer != null && dlg == null; } }
     bool OnNews { get { return NewsUp && MenuAt(ux, uy) < 0 && ux >= nx && ux < nx + nw && uy >= ny && uy < ny + nh; } }

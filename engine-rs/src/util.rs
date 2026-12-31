@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
+pub use crate::os::{local_time, normcase, set_priority};
+
 pub type J = Map<String, Value>;
 
 /// 한 스레드가 도중에 죽어도 나머지는 계속 쓴다
@@ -24,6 +26,7 @@ pub fn round_to(x: f64, n: usize) -> f64 {
     format!("{x:.n$}").parse::<f64>().map_or(x, |v| if v == 0.0 { 0.0 } else { v })
 }
 
+#[cfg(windows)]
 pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
@@ -33,18 +36,6 @@ pub fn resolve(p: &Path) -> std::io::Result<String> {
     let s = p.canonicalize()?.to_string_lossy().into_owned();
     Ok(if let Some(r) = s.strip_prefix(r"\\?\UNC\") { format!(r"\\{r}") } else { s.strip_prefix(r"\\?\").unwrap_or(&s).to_string() })
 }
-/// 대소문자가 달라도 같은 이름이 되게 소문자로
-pub fn normcase(s: &str) -> String {
-    use windows_sys::Win32::Globalization::{LCMapStringEx, LCMAP_LOWERCASE};
-    let from: Vec<u16> = s.replace('/', "\\").encode_utf16().collect();
-    if from.is_empty() {
-        return String::new();
-    }
-    let mut to = vec![0u16; from.len() + 8];
-    let n = unsafe { LCMapStringEx([0u16].as_ptr(), LCMAP_LOWERCASE, from.as_ptr(), from.len() as i32, to.as_mut_ptr(), to.len() as i32, std::ptr::null(), std::ptr::null(), 0) };
-    if n <= 0 { s.to_lowercase() } else { String::from_utf16_lossy(&to[..n as usize]) }
-}
-
 pub fn hex(b: &[u8]) -> String {
     b.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -80,12 +71,18 @@ macro_rules! fast {
         $v fn $name($($a: $t),*) $(-> $r)? {
             #[inline(always)]
             fn plain($($a: $t),*) $(-> $r)? $b
+            #[cfg(target_arch = "x86_64")]
             #[target_feature(enable = "avx2")]
             fn wide($($a: $t),*) $(-> $r)? { plain($($a),*) }
-            if $crate::util::wide_cpu() { unsafe { wide($($a),*) } } else { plain($($a),*) }
+            #[cfg(target_arch = "x86_64")]
+            if $crate::util::wide_cpu() {
+                return unsafe { wide($($a),*) };
+            }
+            plain($($a),*)
         }
     };
 }
+#[cfg(target_arch = "x86_64")]
 #[inline]
 pub fn wide_cpu() -> bool {
     #[cfg(feature = "check")]
@@ -122,12 +119,6 @@ pub fn share<R: Send>(threads: usize, n: usize, f: impl Fn(std::ops::Range<usize
         }).collect();
         all.into_iter().map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))).collect()
     })
-}
-
-/// 이 스레드가 재생과 화면에 양보하게 한다
-pub fn set_priority(low: bool) {
-    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority};
-    unsafe { SetThreadPriority(GetCurrentThread(), if low { -1 } else { 0 }) };
 }
 
 /// 일을 차례로 맡는 스레드 n개. 처음 맡길 때 띄운다
@@ -177,9 +168,6 @@ pub fn spread<T: Sync, R: Send>(threads: usize, items: &[T], f: impl Fn(&T) -> R
     out.into_inner().unwrap_or_else(|e| e.into_inner()).into_iter().flatten().collect()
 }
 
-/// 부모의 입출력을 물려받지 않게 하고 창 없이 띄운다
-pub const QUIET: u32 = 0x0800_0000;
-
 /// 시험 빌드에서만: 앞선 단계가 얼마나 걸렸는지 적는다
 #[cfg(feature = "check")]
 pub fn clock(what: &str) {
@@ -192,9 +180,3 @@ pub fn clock(what: &str) {
 }
 #[cfg(not(feature = "check"))]
 pub fn clock(_: &str) {}
-
-pub fn local_time() -> String {
-    let mut t = unsafe { std::mem::zeroed() };
-    unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t) };
-    format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
-}

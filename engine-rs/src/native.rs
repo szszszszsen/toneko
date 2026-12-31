@@ -119,6 +119,8 @@ pub mod rack {
     use super::*;
     const NONE: H = std::ptr::null_mut();
     pub fn open(name: &str) -> Result<(), String> { text(20, NONE, name).map(|_| ()) }
+    pub fn lend(name: &str, c: &mut std::process::Command) { c.arg(name); }
+    pub fn lent(_: u32) {}
     pub fn arm(pid: u32) { if let Ok(t) = table() { (t.act)(20, NONE, pid as f64) } }
     pub fn close() { if let Ok(t) = table() { (t.act)(21, NONE, 0.0) } }
     pub fn culprit() -> i64 { table().map_or(0, |t| (t.num)(20, NONE) as i64) }

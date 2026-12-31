@@ -1,6 +1,6 @@
 [package]
 name = "toneko-engine"
-version = "1.9.0"
+version = "1.9.1"
 edition = "2021"
 license = "GPL-3.0-only"
 publish = false
@@ -8,6 +8,11 @@ publish = false
 [[bin]]
 name = "toneko-engine"
 path = "src/main.rs"
+
+[[bin]]
+name = "toneko-rack" # 맥의 이펙트 랙. Windows는 vst.cs가 한다
+path = "src/host/main.rs"
+required-features = ["rack"]
 
 [dependencies]
 serde = "1"
@@ -18,12 +23,15 @@ realfft = "3"
 flate2 = "1"
 sha2 = "0.10"
 encoding_rs = "0.8"
+
+[target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects",
     "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Pipes", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Time",
 ] }
 
 [features]
+rack = []
 check = [] # 파이썬판과 결과를 견주는 --test
 
 [build-dependencies]

@@ -2,12 +2,11 @@
 //! 음원 파일이나 드라이버 때문에 죽더라도 재생은 멈추지 않는다.
 //!
 //! 프로그램 쪽은 ask(), 분석 프로세스 쪽은 run(). 둘은 한 줄에 JSON 하나씩 주고받는다.
-use crate::util::{lock, wait, QUIET};
+use crate::util::{lock, wait};
 use crate::{analyze, kicks, store};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -40,7 +39,7 @@ pub enum Failed {
 }
 
 fn spawn() -> std::io::Result<Child> {
-    Command::new(std::env::current_exe()?).arg("--worker").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(QUIET).spawn()
+    crate::os::quiet(Command::new(std::env::current_exe()?).arg("--worker").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())).spawn()
 }
 
 /// 새로 띄워 d.child에 둔다
@@ -205,20 +204,14 @@ fn work(m: &Value, asked: &Asked, say: &(dyn Fn(Value) + Sync)) -> Result<Value,
         "turns" => analyze::recheck(src, to, s("title"), asked)?.into(),
         "analyze" => {
             let fix = (m["fix"][0].as_f64().unwrap_or(0.0), m["fix"][1].as_f64().unwrap_or(0.0) as i32);
-            analyze::analyze(src, to, s("title"), &|pct, msg| say(json!({"pct": pct, "msg": msg})), &|v| say(json!({"playable": v})), fix, m["keep"] == true, None, asked)?.into()
+            analyze::analyze(src, to, s("title"), &|pct, msg| say(json!({"pct": pct, "msg": msg})), &|v| say(if v.get("dur").is_some() { json!({"playable": v}) } else { json!({"loud": v}) }), fix, m["keep"] == true, None, asked)?.into()
         }
         _ => Value::Null, // ready: 띄워 두기만
     })
 }
 
 pub fn run() {
-    use windows_sys::Win32::System::Console::{SetStdHandle, STD_OUTPUT_HANDLE};
-    use std::os::windows::io::{AsHandle, IntoRawHandle};
-    let out = std::io::stdout().as_handle().try_clone_to_owned().map(std::fs::File::from);
-    let Ok(out) = out else { return };
-    if let Ok(nul) = std::fs::File::options().write(true).open("NUL") { // 라이브러리나 드라이버가 찍는 글이 답에 섞이지 않게
-        unsafe { SetStdHandle(STD_OUTPUT_HANDLE, nul.into_raw_handle()) };
-    }
+    let Some(out) = crate::os::take_stdout() else { return }; // 라이브러리나 드라이버가 찍는 글이 답에 섞이지 않게
     let (out, asked) = (Arc::new(Mutex::new(out)), Arc::new(Mutex::new(HashMap::<u64, Asked>::new())));
     for line in std::io::stdin().lock().split(b'\n').map_while(Result::ok) {
         let Ok(m) = serde_json::from_slice::<Value>(&line) else { continue };

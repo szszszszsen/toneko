@@ -71,7 +71,7 @@ unsafe partial class Output {
             if (w != was) { was = w; grew = now; } bool up = got != null && link.Ready && link.Free();
             int spare = live ? (int)Math.Max(4, (p - r) * 1000 / Rate - 12) : 1500;   // 이만큼(ms)까지는 기다려도 소리가 끊기지 않는다
             if (up && (link.rate != Rate || link.Want) && mix == 0) { up = link.Apply(Rate, spare); joined = false; f = long.MinValue; }
-            bool fx = up && link.Active && link.rate == Rate; int wait = fx ? Math.Min(link.Latency, Rate * 7 / 10) : 0; if (!fx) joined = false;
+            bool fx = up && link.Active && link.rate == Rate; int wait = fx ? Math.Min(link.Latency, Rate * 7 / 10) : 0; if (!fx) { joined = false; mix = 0; }
             if (fx && f == long.MinValue) { version = link.Version; f = Math.Max(first, p - Rate / 10); o = f - wait; }
             // 이퀄라이저와 좌우 처리
             long need = Math.Max(p, fx ? f : p) + N; if (fx && !joined) need = Math.Max(need, p + wait); long to = Math.Min(r + lead + wait + 3 * N, w - q.a.Ahead); if (to < need && now - grew > (live ? 10 : 60) * tick) { to = need; if (to > w - q.a.Ahead && thin < 0) thin = w; }

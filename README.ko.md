@@ -72,6 +72,15 @@
 - `build-setup.ps1`: 설치 파일 `Toneko-Setup.exe` 만들기 (`build-rust.ps1` 다음에)
 - `install.ps1`: 빌드한 것을 이 컴퓨터에 설치하기
 
+맥 버전은 베타입니다([릴리스](https://github.com/szszszszsen/toneko/releases)). 빌드하려면 애플 실리콘 맥에 Xcode Command Line Tools, Rust, .NET 10 SDK, nasm이 필요합니다.
+
+```bash
+bash mac/build.sh arm64
+bash mac/build.sh x86_64
+bash mac/app.sh
+```
+
+애플 실리콘과 인텔에서 모두 되는 `mac/out/Toneko.app`이 만들어집니다. `.github/workflows/mac.yml`은 GitHub에서 똑같이 빌드하고 시험까지 합니다.
 | 파일 | 하는 일 |
 |---|---|
 | `ui/` | 프로그램 창과 화면 그리기 (Direct2D) |
@@ -81,6 +90,7 @@
 | `bridge.cs`, `output.cs`, `controls.cs` | 엔진이 부르는 곳, WASAPI·ASIO 출력, 미디어 키 |
 | `dsp.cs` | 이퀄라이저, crossfeed, 좌우 폭, 리미터와 클리퍼 |
 | `rack.cs`, `vst.cs` | 이펙트 랙: 소리 전달, 플러그인을 돌리는 별도 프로그램 |
+| `mac/` | 맥 버전: 창과 화면 그리기(`ui/`, Skia), 빌드와 시험 스크립트 |
 | `web/` | 글꼴 |
 | `*.py`, `build.ps1` | 1.7.2까지 쓰던 파이썬 엔진. 참고용으로 남겨 둠 |
 

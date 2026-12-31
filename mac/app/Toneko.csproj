@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 맥의 창과 화면. ui\*.cs는 Windows판과 같은 파일이고, 맥에만 있는 것은 mac\ui에 있다. .NET 없이 도는 실행 파일 하나로 만든다 (NativeAOT) -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Toneko</AssemblyName>
+    <RootNamespace></RootNamespace>
+    <LangVersion>12.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>SKIA;MAC</DefineConstants>
+    <DefineConstants Condition="'$(Probe)' == 'true'">SKIA;MAC;PROBE</DefineConstants>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <StackTraceSupport>true</StackTraceSupport>
+    <SupportedOSPlatformVersion>12.0</SupportedOSPlatformVersion>
+    <PathMap>$(MSBuildProjectDirectory)/../../=toneko/</PathMap>
+    <NoWarn>$(NoWarn);CS0108;CS0162;CS0649;CS0169;CS0414;CS0436;CS0067;CS0618;CS9191;SYSLIB0014;SYSLIB0003;CA1416</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../ui/*.cs;../../dsp.cs;../ui/*.cs" />
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="4.159.0" />
+    <PackageReference Include="HarfBuzzSharp" Version="15.0.0.100" />
+    <PackageReference Include="HarfBuzzSharp.NativeAssets.macOS" Version="15.0.0.100" />
+  </ItemGroup>
+</Project>

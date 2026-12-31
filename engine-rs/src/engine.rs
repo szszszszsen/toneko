@@ -4,6 +4,7 @@
 //! 다음 곡(following)을 알고 있으면 이어서 풀기 때문에 곡 사이가 끊기지 않는다. 화면은 view()로 상태를, wave()로 미터에 쓸 소리를 받는다.
 use crate::av::{Bad, File, Frame, Resampler, Soxr};
 use crate::native::{self, Kind, Out};
+use crate::os::{self, cpu_times};
 use crate::util::{lock, round_to, wait};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -17,22 +18,15 @@ const AHEAD: f64 = 2.0; // 미리 풀어 두는 길이(초)
 const IDLE: f64 = 5.0; // 멈춘 뒤 이만큼(초) 지나면 장치를 놓아준다
 const RATES: [u32; 14] = [8000, 11025, 16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000];
 const PART: f64 = 0.05; // 장치로 넘기는 한 조각(초)
-
-/// 컴퓨터 전체의 (쉰 시간, 모든 시간)
-fn cpu_times() -> (f64, f64) {
-    use windows_sys::Win32::Foundation::FILETIME;
-    let mut v = [FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 }; 3];
-    let p = v.as_mut_ptr();
-    unsafe { windows_sys::Win32::System::Threading::GetSystemTimes(p, p.add(1), p.add(2)) };
-    let n = |f: FILETIME| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) as f64;
-    (n(v[0]), n(v[1]) + n(v[2]))
-}
+const PATIENT: Duration = Duration::from_secs(4); // 처음 듣는 곡의 음량을 재기를 이만큼까지 기다린다
 
 /// [(설정 값, 이름)]. ASIO 채널 이름은 드라이버를 띄워 봐야 알 수 있어, 이 함수는 분석 프로세스에서 부른다
 pub fn devices() -> Result<Vec<(String, String)>, String> {
     let pairs = native::wasapi_list()?;
     let mut out: Vec<_> = pairs.iter().map(|(i, n)| (format!("shared:{i}"), n.clone())).collect();
-    out.extend(pairs.iter().map(|(i, n)| (format!("exclusive:{i}"), format!("{n} [exclusive]"))));
+    if cfg!(windows) { // 맥에는 아직 독점 모드가 없다
+        out.extend(pairs.iter().map(|(i, n)| (format!("exclusive:{i}"), format!("{n} [exclusive]"))));
+    }
     for d in native::asio_drivers()? {
         let Ok(names) = native::asio_channels(&d) else { continue }; // 연결되지 않은 장치의 드라이버
         for (k, p) in names.chunks_exact(2).enumerate() {
@@ -212,6 +206,7 @@ struct Core {
     request: Want,
     calls: VecDeque<Call>,
     level: Option<(u64, f64)>, // 곡 사이 음량 맞추기의 지금 배율
+    unsure: Option<(u64, Instant)>, // 음량을 재기를 기다리는 곡과 그만 기다릴 때
     quiet_at: Instant,
     cuts: [f64; 6], // 켠 뒤로 끊긴 횟수와 ms를 원인마다
 }
@@ -277,16 +272,16 @@ pub struct Engine {
     core: Mutex<Core>,
     cv: Condvar,
     path_of: fn(&str) -> Result<String, String>,
-    gain_of: fn(&str) -> f64,
+    gain_of: fn(&str) -> Result<f64, f64>, // 아직 모르면 Err(그동안 쓸 값)
     on_cut: fn(&str),
 }
 
 impl Engine {
-    pub fn new(path_of: fn(&str) -> Result<String, String>, gain_of: fn(&str) -> f64, on_cut: fn(&str)) -> Arc<Engine> {
+    pub fn new(path_of: fn(&str) -> Result<String, String>, gain_of: fn(&str) -> Result<f64, f64>, on_cut: fn(&str)) -> Arc<Engine> {
         let core = Core {
             device: String::new(), wanted: String::new(), volume: 0.64, shape: "0,0,0,0,0,0,0,0,0,0,1".into(), worked: None, stalls: 0, stuck: false, track: None, playing: false, ended: false, broken: false,
             live: false, seq: 0, error: None, note: None, held: None, stepped: false, unreadable: false, out: None, out_key: (String::new(), 0), blocks: VecDeque::new(), ahead: 0.0, eof: true, woke: 0.0, marks: VecDeque::new(),
-            tracks: BTreeMap::new(), following: None, turn: 0, request: Want::None, calls: VecDeque::new(), level: None, quiet_at: Instant::now(), cuts: [0.0; 6],
+            tracks: BTreeMap::new(), following: None, turn: 0, request: Want::None, calls: VecDeque::new(), level: None, unsure: None, quiet_at: Instant::now(), cuts: [0.0; 6],
         };
         let e = Arc::new(Engine { core: Mutex::new(core), cv: Condvar::new(), path_of, gain_of, on_cut });
         let (a, b) = (e.clone(), e.clone());
@@ -417,6 +412,11 @@ impl Engine {
             c.turn += 1;
             (c.eof, c.request) = (id.is_none(), if id.is_some() { Want::Next } else { Want::None });
         }
+        self.cv.notify_all();
+    }
+    /// 어떤 곡의 음량을 이제 알게 됐다
+    pub fn measured(&self) {
+        drop(self.hold());
         self.cv.notify_all();
     }
     pub fn set_volume(&self, v: f64) {
@@ -611,7 +611,7 @@ impl Engine {
             if c.parts().1.is_empty() {
                 return Err(e);
             }
-            c.note = Some(format!("{e} Using the Windows default output."));
+            c.note = Some(format!("{e} Using the {} default output.", os::NAME));
             c.device.clear();
         }
         self.changed();
@@ -699,7 +699,7 @@ impl Engine {
             format!("{} {} Hz {}", ["shared", "exclusive", "asio"][kind as usize], out.rate, out.format()),
             format!("decoded ahead {ahead:.1} s"),
             if total > 0.0 { format!("CPU {:.0}%", 100.0 - 100.0 * (cpu.0 - was.unwrap().0) / total) } else { "CPU ?".into() },
-            track.map_or(String::new(), |t| format!("{}:{:02} {}", pos as i64 / 60, pos as i64 % 60, t.path.rsplit('\\').next().unwrap_or(""))),
+            track.map_or(String::new(), |t| format!("{}:{:02} {}", pos as i64 / 60, pos as i64 % 60, t.path.rsplit(std::path::MAIN_SEPARATOR).next().unwrap_or(""))),
         ].join("  "));
     }
     fn close(&self, own: &mut Own) {
@@ -842,6 +842,10 @@ impl Engine {
             }
             self.open(own, rate)?;
         }
+        if !self.sure(&track) {
+            drop(wait(&self.cv, self.hold(), PART));
+            return Ok(());
+        }
         let n = a.len().min(((rate as f64 * PART).round_ties_even() as usize).max(1));
         let levelled = self.levelled(&track, &a.sound()[..n * 2], rate);
         let mut c = self.hold();
@@ -874,9 +878,23 @@ impl Engine {
         }
         Ok(())
     }
+    /// 곡의 첫 소리를 내보내도 되는지. 음량을 맞춰야 하는데 아직 재는 중이면 잠깐 기다린다
+    fn sure(&self, track: &Track) -> bool {
+        if self.hold().level.is_some_and(|l| l.0 == track.key) || (self.gain_of)(&track.id).is_ok() {
+            return true;
+        }
+        let mut c = self.hold();
+        match &c.unsure {
+            Some((key, until)) if *key == track.key => Instant::now() >= *until,
+            _ => {
+                c.unsure = Some((track.key, Instant::now() + PATIENT));
+                false
+            }
+        }
+    }
     /// 곡 사이 음량 맞추기. 재생 중에 값이 바뀌면 0.1초에 걸쳐 따라간다. 그대로면 None
     fn levelled(&self, track: &Track, a: &[f32], rate: u32) -> Option<Vec<f32>> {
-        let want = (self.gain_of)(&track.id);
+        let want = (self.gain_of)(&track.id).unwrap_or_else(|v| v);
         let (n, now, was) = {
             let mut c = self.hold();
             let was = c.level.filter(|l| l.0 == track.key).map_or(want, |l| l.1);

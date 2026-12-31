@@ -6,15 +6,24 @@ fn main() {
     println!("cargo:rerun-if-changed=csrc");
     println!("cargo:rerun-if-changed=../icon.ico");
     println!("cargo:rerun-if-changed=build.rs");
+    let get = |k: &str| std::env::var(k).unwrap_or_default();
+    let (win, x86) = (get("CARGO_CFG_TARGET_OS") == "windows", get("CARGO_CFG_TARGET_ARCH") == "x86_64");
 
-    cc::Build::new().flag("/utf-8").file("csrc/shim.c").include("csrc/include").include("csrc/soxr").define("_CRT_SECURE_NO_WARNINGS", None).warnings(false).compile("shim");
+    let mut shim = cc::Build::new();
+    if win {
+        shim.flag("/utf-8");
+    }
+    shim.file("csrc/shim.c").include("csrc/include").include("csrc/soxr").define("_CRT_SECURE_NO_WARNINGS", None).warnings(false).compile("shim");
 
     // 파이썬의 soxr 패키지와 같은 구성
     let soxr = |files: &[&str], fast: bool, name: &str| {
         let mut b = cc::Build::new();
         b.include("csrc/soxr").define("SOXR_LIB", None).define("_USE_MATH_DEFINES", None).define("_CRT_SECURE_NO_WARNINGS", None).define("NDEBUG", None).warnings(false).opt_level(2);
-        if fast {
+        if fast && win {
             b.flag("/fp:fast").define("__SSE__", None);
+        }
+        if name == "soxrs64" && !win {
+            b.flag("-mavx");
         }
         for f in files {
             b.file(format!("csrc/soxr/{f}.c"));
@@ -22,7 +31,19 @@ fn main() {
         b.compile(name);
     };
     soxr(&["soxr", "data-io", "dbesi0", "filter", "fft4g64", "cr", "cr32", "fft4g32", "cr64", "vr32"], false, "soxr");
-    soxr(&["cr32s", "pffft32s", "util32s", "cr64s", "pffft64s", "util64s"], true, "soxrs");
+    soxr(&["cr32s", "pffft32s", "util32s"], true, "soxrs32");
+    if x86 {
+        soxr(&["cr64s", "pffft64s", "util64s"], true, "soxrs64");
+    }
+    if !win { // 맥: mac/build.sh가 만들어 둔 FFmpeg을 엔진 안에 넣는다
+        println!("cargo:rerun-if-env-changed=TONEKO_FFMPEG");
+        println!("cargo:rustc-link-search=native={}/lib", get("TONEKO_FFMPEG"));
+        for l in ["avformat", "avcodec", "swresample", "swscale", "avutil"] {
+            println!("cargo:rustc-link-lib=static={l}");
+        }
+        println!("cargo:rustc-link-lib=z");
+        return;
+    }
 
     for l in ["ole32", "advapi32", "user32"] {
         println!("cargo:rustc-link-lib={l}");
