@@ -51,19 +51,20 @@ static unsafe partial class Mac {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void EndDrag(IntPtr me, IntPtr s, IntPtr session, CGPoint at, IntPtr how); [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void Insert(IntPtr me, IntPtr s, IntPtr text, NSRange over); [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void Marked(IntPtr me, IntPtr s, IntPtr text, NSRange sel, NSRange over); [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate NSRange RangeF(IntPtr me, IntPtr s); [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate IntPtr Part(IntPtr me, IntPtr s, NSRange r, IntPtr real); [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate CGRect Where(IntPtr me, IntPtr s, NSRange r, IntPtr real); [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate ulong PointAt(IntPtr me, IntPtr s, CGPoint p);
 
     static Form form; static IntPtr app, window, view, layer, boss, space, device, queue; static CGPoint mouse; static string composing = ""; static bool headless; public static GRContext Gpu;
-    public static double Scale { get { return headless ? 1 : window != IntPtr.Zero ? ObjC.D(window, "backingScaleFactor") : screenScale; } } static double screenScale = 1;
+    public static double Scale { get { return headless ? 1 : big ? 3 : window != IntPtr.Zero ? ObjC.D(window, "backingScaleFactor") : screenScale; } } static double screenScale = 1;
+    static readonly string trying = Environment.GetEnvironmentVariable("TONEKO_TRY") ?? ""; static readonly bool big = trying.Contains("big"), hoard = trying.Contains("hoard"), tell = trying.Contains("tell"); static readonly int cache = Try("cache", 48), age = Try("age", 1000); static int Try(string k, int v) { foreach (var p in trying.Split(' ')) if (p.StartsWith(k + "=")) return int.Parse(p.Substring(k.Length + 1)); return v; }   // 메모리 시험용(try-memory.sh). big: 레티나처럼 크게 그린다, hoard: 메모리를 쌓아 두던 예전대로, tell: 쓰는 양을 적는다
     public static void Off() { headless = true; } public static bool Direct { get { return !headless && Gpu != null; } } public static void Ready() { ObjC.M(app, "finishLaunching"); } public static void Tidy(uint ms) { if (Gpu != null) Gpu.PurgeUnlockedResources(ms, true); }
 
     // ---------- 시작 ----------
     public static void Start(bool shot) {
-        headless = shot; ObjC.Load("AppKit"); ObjC.Load("QuartzCore"); ObjC.objc_autoreleasePoolPush(); if (Environment.GetEnvironmentVariable("TONEKO_SOFT") == null) { device = MTLCreateSystemDefaultDevice(); if (device != IntPtr.Zero) { queue = ObjC.M(device, "newCommandQueue"); using (var b = new GRMtlBackendContext { DeviceHandle = device, QueueHandle = queue }) Gpu = GRContext.CreateMetal(b); } } if (shot) return;
+        headless = shot; ObjC.Load("AppKit"); ObjC.Load("QuartzCore"); ObjC.objc_autoreleasePoolPush(); if (Environment.GetEnvironmentVariable("TONEKO_SOFT") == null) { device = MTLCreateSystemDefaultDevice(); if (device != IntPtr.Zero) { queue = ObjC.M(device, "newCommandQueue"); using (var b = new GRMtlBackendContext { DeviceHandle = device, QueueHandle = queue }) Gpu = GRContext.CreateMetal(b); if (Gpu != null && !hoard) Gpu.SetResourceCacheLimit((long)cache << 20); } } if (shot) return;
         app = ObjC.M("NSApplication", "sharedApplication"); ObjC.M(app, "setActivationPolicy:", 0); var c = new ObjC.Maker("TonekoBoss", "NSObject", "NSWindowDelegate", "NSApplicationDelegate");
         c.Add("windowShouldClose:", "c@:@", new B1((m, s, a) => { form.Close(); return 0; })); c.Add("quit:", "v@:@", new V1((m, s, a) => form.Close())); c.Add("applicationShouldTerminate:", "Q@:@", new I1((m, s, a) => { form.Close(); return (IntPtr)1; }));
         c.Add("windowDidResize:", "v@:@", new V1((m, s, a) => Measure())); c.Add("windowDidResignKey:", "v@:@", new V1((m, s, a) => form.Away_())); c.Add("windowDidChangeScreen:", "v@:@", new V1((m, s, a) => Screen()));
         c.Add("windowWillStartLiveResize:", "v@:@", new V1((m, s, a) => { live = StartTimer(15, () => { Later.Run(); form.Frame(); }); })); c.Add("windowDidEndLiveResize:", "v@:@", new V1((m, s, a) => { if (live != IntPtr.Zero) StopTimer(live); live = IntPtr.Zero; form.Frame(); }));
         c.Add("application:openFiles:", "v@:@@", new V2((m, s, a, f) => { form.Files_(ObjC.Each(f).Select(ObjC.Str).ToArray()); ObjC.M(app, "replyToOpenOrPrint:", 0); })); c.Add("applicationShouldHandleReopen:hasVisibleWindows:", "c@:@c", new B2((m, s, a, b) => { Restore(); return 1; })); c.Add("applicationSupportsSecureRestorableState:", "c@:@", new B1((m, s, a) => 1));
         foreach (var k in new[] { "Play", "Pause", "Toggle", "Stop", "Next", "Previous" }) { string n = k; c.Add("media" + k + ":", "q@:@", new I1((m, s, a) => { if (Media != null) Media(n); return IntPtr.Zero; })); }
-        c.Done(); boss = ObjC.New("TonekoBoss"); ObjC.M(app, "setDelegate:", boss); Menu(); ViewClass(); ObjC.M("NSWindow", "class"); ObjC.M(ObjC.Class("NSWindow"), "setAllowsAutomaticWindowTabbing:", false); IntPtr main = ObjC.M("NSScreen", "mainScreen"); if (main != IntPtr.Zero) screenScale = ObjC.D(main, "backingScaleFactor");
+        c.Done(); boss = ObjC.New("TonekoBoss"); ObjC.M(app, "setDelegate:", boss); Menu(); ViewClass(); ObjC.M("NSWindow", "class"); ObjC.M(ObjC.Class("NSWindow"), "setAllowsAutomaticWindowTabbing:", false); IntPtr main = ObjC.M("NSScreen", "mainScreen"); if (main != IntPtr.Zero) screenScale = big ? 3 : ObjC.D(main, "backingScaleFactor");
     }
     static void Menu() {   // 맥의 앱이라면 있어야 하는 것만. 나머지 메뉴는 창 안에 있다
         IntPtr bar = ObjC.New("NSMenu"), item = ObjC.New("NSMenuItem"), menu = ObjC.New("NSMenu"); Action<string, string, string, IntPtr> add = (t, a, k, to) => { IntPtr i = ObjC.M(menu, "addItemWithTitle:action:keyEquivalent:", ObjC.Str(t), ObjC.Sel(a), ObjC.Str(k)); if (to != IntPtr.Zero) ObjC.M(i, "setTarget:", to); };
@@ -89,16 +90,27 @@ static unsafe partial class Mac {
 
     // ---------- 그림 내보내기 ----------
     static IntPtr drawable; static GRBackendRenderTarget back;
-    public static SKSurface Surface(SKImageInfo i) { return (Gpu != null ? SKSurface.Create(Gpu, true, i, 0, GRSurfaceOrigin.TopLeft) : null) ?? SKSurface.Create(i); }
+    public static SKSurface Surface(SKImageInfo i) { return (Gpu != null ? SKSurface.Create(Gpu, hoard, i, 0, GRSurfaceOrigin.TopLeft) : null) ?? SKSurface.Create(i); }
     public static SKSurface Begin(SKImageInfo i) {
         if (headless || Gpu == null) return Surface(i); IntPtr pool = ObjC.objc_autoreleasePoolPush(); try {
             ObjC.MP(layer, "setDrawableSize:", new CGPoint(i.Width, i.Height)); drawable = ObjC.M(layer, "nextDrawable"); if (drawable == IntPtr.Zero) return Surface(i); ObjC.M(drawable, "retain");
             back = new GRBackendRenderTarget(i.Width, i.Height, new GRMtlTextureInfo(ObjC.M(drawable, "texture"))); return SKSurface.Create(Gpu, back, GRSurfaceOrigin.TopLeft, SKColorType.Bgra8888);
         } finally { ObjC.objc_autoreleasePoolPop(pool); }
     }
+#if NET
+    static long Held() { return GC.GetGCMemoryInfo().TotalCommittedBytes >> 20; }
+#else
+    static long Held() { return 0; }
+#endif
+    public static void Drained(Action f) { if (hoard) { f(); return; } IntPtr pool = ObjC.objc_autoreleasePoolPush(); try { f(); } finally { ObjC.objc_autoreleasePoolPop(pool); } }
+    static double sparedAt, toldAt; static int shown;
+    static void Spare() {   // Skia는 쓴 그래픽 메모리를 다시 쓰려고 쌓아 둔다. 재생 중에는 계속 그리므로 1초마다, 1초 넘게 쓰지 않은 것을 돌려준다
+        double t = clock.Elapsed.TotalSeconds; shown++; if (!hoard && t - sparedAt >= age / 1000.0) { sparedAt = t; Gpu.PurgeUnlockedResources(age, false); }
+        if (tell && t - toldAt >= 5) { toldAt = t; int n; long all; Gpu.GetResourceCacheUsage(out n, out all); Console.WriteLine("{0:0} s: {8} frames, Skia holds {1} MB in {2}, .NET heap {3} MB (committed {4}), collections {5}/{6}/{7}", t, all >> 20, n, GC.GetTotalMemory(false) >> 20, Held(), GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), shown); shown = 0; }
+    }
     public static void End(SKSurface s) { if (headless && Gpu == null) return;
         IntPtr pool = ObjC.objc_autoreleasePoolPush(); try {
-            if (Gpu != null) { Gpu.Flush(true, false); if (drawable == IntPtr.Zero) return; IntPtr b = ObjC.M(queue, "commandBuffer"); bool now = live != IntPtr.Zero; ObjC.M(layer, "setPresentsWithTransaction:", now); if (now) { ObjC.M(b, "commit"); ObjC.M(b, "waitUntilScheduled"); ObjC.M(drawable, "present"); } else { ObjC.M(b, "presentDrawable:", drawable); ObjC.M(b, "commit"); } ObjC.M(drawable, "release"); drawable = IntPtr.Zero; back.Dispose(); back = null; return; }
+            if (Gpu != null) { Gpu.Flush(true, false); if (drawable == IntPtr.Zero) return; IntPtr b = ObjC.M(queue, "commandBuffer"); bool now = live != IntPtr.Zero; ObjC.M(layer, "setPresentsWithTransaction:", now); if (now) { ObjC.M(b, "commit"); ObjC.M(b, "waitUntilScheduled"); ObjC.M(drawable, "present"); } else { ObjC.M(b, "presentDrawable:", drawable); ObjC.M(b, "commit"); } ObjC.M(drawable, "release"); drawable = IntPtr.Zero; back.Dispose(); back = null; Spare(); return; }
             if (headless) return; using (var m = s.PeekPixels()) { IntPtr d = CFDataCreate(IntPtr.Zero, m.GetPixels(), (IntPtr)(m.RowBytes * m.Height)), p = CGDataProviderCreateWithCFData(d), i = CGImageCreate((IntPtr)m.Width, (IntPtr)m.Height, (IntPtr)8, (IntPtr)32, (IntPtr)m.RowBytes, space, 2 | 2 << 12, p, IntPtr.Zero, 0, 0); ObjC.M(layer, "setContents:", i); CGImageRelease(i); CFRelease(p); CFRelease(d); ObjC.M("CATransaction", "flush"); }
         } finally { ObjC.objc_autoreleasePoolPop(pool); }
     }

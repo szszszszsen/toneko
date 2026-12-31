@@ -15,10 +15,10 @@ partial class Full {
 #if PROBE
         f.Probe_();
 #endif
-        while (!f.dying) {   // Windows판의 Main과 같은 규칙
+        while (!f.dying) Mac.Drained(() => {   // Windows판의 Main과 같은 규칙. 한 바퀴마다 비우지 않으면 Skia와 Metal이 그리며 만든 임시 객체가 끝없이 쌓인다
             double t = Ms(), due = f.Due(); bool seen = f.WindowState != FormWindowState.Minimized, busy = !f.paused || f.dirty || t < f.awake || t < f.settle || t >= due || f.moving != null || f.boxing != null; bool hid = busy && seen && !f.dirty && t >= f.awake && f.moving == null && f.boxing == null && Mac.Covered;
             if (busy && seen && (!hid || t - f.drawnAt >= 1000)) { f.Frame_(); Mac.Pump(0); for (int i = 0; i < Mac.Skip; i++) Mac.VSync(); } else Mac.Pump((hid ? 50 : seen ? Clamp(due - t, 1, 500) : 500) / 1000);
-        }
+        });
         f.Leave(); GC.KeepAlive(only); Environment.Exit(0);
     }
     public override void Frame() { if (frames > 0) Frame_(); }
