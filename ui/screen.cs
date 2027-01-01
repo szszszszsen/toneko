@@ -96,7 +96,7 @@ unsafe partial class Full : Form {
     bool Ready { get { return D != null && !D.pending; } }
     string S(string k) { string v; return P.TryGetValue(k, out v) ? v : ""; }
     static double HZ(double i) { return 20 * Math.Pow(1000, (i + 0.5) / SB); }
-    static double BIN(double hz) { return SB * Math.Log(hz / 20) / Math.Log(1000); }
+    static readonly double[] HZS = Enumerable.Range(0, SB).Select(i => HZ(i)).ToArray(); static double BIN(double hz) { return SB * Math.Log(hz / 20) / Math.Log(1000); }
     static double Clamp(double v, double a, double b) { return Math.Max(a, Math.Min(b, v)); }
     static double[] Rgb(string h) { int v = Convert.ToInt32(h.Substring(1), 16); return new double[] { v >> 16, v >> 8 & 255, v & 255 }; }
     static double[] Mix(double[] a, double[] b, double t) { var r = new double[3]; for (int i = 0; i < 3; i++) r[i] = Math.Floor(a[i] + (b[i] - a[i]) * t + 0.5); return r; }
@@ -105,7 +105,7 @@ unsafe partial class Full : Form {
 
     Full(string home, string dir, int w, int h, string theme) {
         this.home = home; this.dir = dir; if (home != null && File.Exists(home + "/ui.txt")) foreach (var l in File.ReadAllLines(home + "/ui.txt")) { int i = l.IndexOf('='); if (i > 0) keepsake[l.Substring(0, i)] = l.Substring(i + 1); }
-        double v; if (double.TryParse(Recall("volume"), NumberStyles.Float, inv, out v)) volume = Clamp(v, 0, 100); if (Array.IndexOf(MODES, Recall("mode")) >= 0) mode = Recall("mode"); view = Recall("view"); playing = Recall("playing"); this.theme = theme ?? Recall("theme") ?? "pink"; if (!THEMES.ContainsKey(this.theme)) this.theme = "pink";
+        double v; if (double.TryParse(Recall("volume"), NumberStyles.Float, inv, out v)) volume = Clamp(v, 0, 100); if (Array.IndexOf(MODES, Recall("mode")) >= 0) mode = Recall("mode"); view = Recall("view"); playing = Recall("playing"); this.theme = Known(theme ?? Recall("theme"));
         Text = "Toneko"; dp = DeviceDpi / 96.0; if (home == null) { ClientSize = new Size(w, h); StartPosition = FormStartPosition.Manual; Location = new Point(40, 40); } else { Size = new Size((int)(1440 * dp), (int)(850 * dp)); MinimumSize = new Size((int)(800 * dp), (int)(480 * dp)); Icon_(); } ImeMode = ImeMode.Disable; AllowDrop = home != null; if (home != null) StartPosition = FormStartPosition.CenterScreen;
         SetStyle(ControlStyles.Opaque | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true); seek.changed = Filter; Actions(); Colors(); Setup(); Sized(); modal = new System.Windows.Forms.Timer { Interval = 15 }; modal.Tick += (o, e) => { if (Ms() - drawnAt > 12) Frame_(); };
         SizeChanged += (o, e) => { if (WindowState == FormWindowState.Minimized) { if (!lost && frames > 0) Trim(0); return; } if (ClientSize.Width > 0) try { Sized(); } catch (COMException x) { if (!Gone(x.ErrorCode)) throw; lost = dirty = true; } };
@@ -118,7 +118,7 @@ unsafe partial class Full : Form {
 #else
     void Icon_() { using (var i = Assembly.GetExecutingAssembly().GetManifestResourceStream("icon.ico")) if (i != null) base.Icon = new System.Drawing.Icon(i); } void Unmark() { RemoveProp(Handle, MARK); }
 #endif
-    void Theme(string id) { theme = THEMES.ContainsKey(id) ? id : "pink"; Remember("theme", theme); Colors(); foreach (var t in tiles.Values) Marshal.Release(t); tiles.Clear(); DropStage(); Sized(); Wake(); }
+    void Theme(string id) { theme = Known(id); Remember("theme", theme); Colors(); foreach (var t in tiles.Values) Marshal.Release(t); tiles.Clear(); DropStage(); Sized(); Wake(); }
     double awake, settle; protected override bool ShowWithoutActivation { get { return Environment.GetEnvironmentVariable("TONEKO_PORT") != null; } } void Wake(double ms = 0) { dirty = true; awake = Math.Max(awake, Ms() + ms); }
 
     // ---------- 배치 (app.js의 layout) ----------
@@ -213,13 +213,18 @@ IntPtr Bmp(void* data, int w, int h, int pitch) { var p = new BmpProps { format 
     }
     // Direct2D에는 원뿔 그라데이션이 없어 한 번 계산한 그림을 붓으로 쓴다
     IntPtr Conic(int span, double start, double[] at, double[][] col, double[] al) {
-        double k = scale * rk; int size = (int)Math.Ceiling(span * k); var px = new int[size * size];
+        double k = scale * rk; int size = (int)Math.Ceiling(span * k);
+#if SKIA
+        var turn = Sk.Sweep(size / 2.0, start, at, col, al); var to = new M32(1 / k, 0, 0, 1 / k, CX - size / k / 2, CY - size / k / 2); V.F<SetM>(turn, 5)(turn, ref to); return turn;   // Skia는 그래픽 카드가 바로 칠한다. 그림을 들고 있지 않는다
+#else
+        var px = new int[size * size];
         for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) {
             double v = (Math.Atan2(y + 0.5 - size / 2.0, x + 0.5 - size / 2.0) - start) / (2 * PI); v -= Math.Floor(v); int i = 1; while (i < at.Length - 1 && at[i] < v) i++;
             double t = (v - at[i - 1]) / (at[i] - at[i - 1]); var c = new double[3]; for (int q = 0; q < 3; q++) c[q] = col[i - 1][q] + (col[i][q] - col[i - 1][q]) * t;
             px[y * size + x] = Pack(c, al == null ? 1 : al[i - 1] + (al[i] - al[i - 1]) * t);
         }
         fixed (int* p = px) return BmpBrush(p, size, size * 4, 1 / k, CX - size / k / 2, CY - size / k / 2);
+#endif
     }
 
 
@@ -235,7 +240,7 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
             int a = (int)Math.Round(BIN(ARCS[k][1])), z = (int)Math.Round(BIN(ARCS[k][2])); float[] e = new float[n], soft = new float[n]; var loud = new List<float>(); double fall = Math.Exp(-1.0 / SFPS / 0.13), slow = Math.Exp(-1.0 / SFPS / 0.2), late = 0;
             for (int f = 0; f < n; f++) { double v = 0; for (int i = a; i < z; i++) v += raw[f * SB + i]; e[f] = (float)(v / (z - a) / 255); if (e[f] > 0.1) loud.Add(e[f]); }
             loud.Sort(); double l = loud.Count > 0 ? loud[(int)(loud.Count * 0.1)] : 0, h = loud.Count > 0 ? loud[(int)(loud.Count * 0.98)] : 1, last = 0;
-            for (int f = 0; f < n; f++) { double v = e[f] > 0.1 ? Clamp(0.12 + 0.88 * (e[f] - l) / (h - l + 1e-6), 0.04, 1) : 0; e[f] = (float)(last = Math.Max(v, last * fall)); soft[f] = (float)(late = Math.Max(v, late * slow)); }
+            for (int f = 0; f < n; f++) { double v = e[f] > 0.1 ? Clamp(0.12 + 0.88 * (e[f] - l) / (h - l + 1e-6), 0.04, 1) : 0.4 * e[f]; e[f] = (float)(last = Math.Max(v, last * fall)); soft[f] = (float)(late = Math.Max(v, late * slow)); }
             e = Punch(e); soft = Blur(soft, 0.55); for (int f = 0; f < n; f++) e[f] = (e[f] + soft[f]) / 2; env[k] = e;   // 타격감은 부드러운 움직임과 반씩
         }
         return env;
@@ -271,23 +276,32 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
     void Clip(double x, double y, double w, double h, Action draw) { var b = new F4(x, y, x + w, y + h); V.F<PushClip>(rt, 45)(rt, ref b, 0); draw(); V.F<Do0>(rt, 46)(rt); }
     static F2 Polar(double a, double r) { return new F2(CX + Math.Cos(a) * r, CY + Math.Sin(a) * r); }
     class Way {   // 캔버스와 같은 이름의 선 그리기
-        public IntPtr s; public bool open, fill; public double x, y;
+        public IntPtr s; public bool open, fill; public double x, y; public int n; public double[] arc;   // arc: 호 하나만 그렸으면 그 호
         public void M(double a, double b) { End(false); V.F<Begin>(s, 5)(s, new F2(a, b), fill ? 0 : 1); open = true; x = a; y = b; }
-        public void L(double a, double b) { if (!open) { M(a, b); return; } V.F<AddL>(s, 10)(s, new F2(a, b)); x = a; y = b; }
-        public void Arc(double cx, double cy, double r, double a, double z) { L(cx + Math.Cos(a) * r, cy + Math.Sin(a) * r); To(cx + Math.Cos(z) * r, cy + Math.Sin(z) * r, r, true, Math.Abs(z - a) > PI); }
+        public void L(double a, double b) { n++; if (!open) { M(a, b); return; } V.F<AddL>(s, 10)(s, new F2(a, b)); x = a; y = b; }
+        public void Ls(F2[] p, int k) { M(p[0].x, p[0].y); n += k; fixed (F2* q = p) V.F<AddLs>(s, 6)(s, q + 1, k - 1); }
+        public void Arc(double cx, double cy, double r, double a, double z) { arc = n == 0 && !open && z > a ? new[] { cx, cy, r, a, z } : null; L(cx + Math.Cos(a) * r, cy + Math.Sin(a) * r); To(cx + Math.Cos(z) * r, cy + Math.Sin(z) * r, r, true, Math.Abs(z - a) > PI); }
         public void Back(double cx, double cy, double r, double a, double z) { L(cx + Math.Cos(a) * r, cy + Math.Sin(a) * r); To(cx + Math.Cos(z) * r, cy + Math.Sin(z) * r, r, false, Math.Abs(z - a) > PI); }
         public void Oval(double cx, double cy, double rx, double ry, double a, double z) { M(cx + Math.Cos(a) * rx, cy + Math.Sin(a) * ry); double m = (a + z) / 2; foreach (double q in new[] { m, z }) { x = cx + Math.Cos(q) * rx; y = cy + Math.Sin(q) * ry; var v = new Arc { to = new F2(x, y), size = new F2(rx, ry), sweep = 1 }; V.F<AddA>(s, 14)(s, ref v); } }
-        public void To(double a, double b, double r, bool cw, bool large) { var v = new Arc { to = new F2(a, b), size = new F2(r, r), sweep = cw ? 1 : 0, large = large ? 1 : 0 }; V.F<AddA>(s, 14)(s, ref v); x = a; y = b; }
+        public void To(double a, double b, double r, bool cw, bool large) { n++; var v = new Arc { to = new F2(a, b), size = new F2(r, r), sweep = cw ? 1 : 0, large = large ? 1 : 0 }; V.F<AddA>(s, 14)(s, ref v); x = a; y = b; }
         public void Turn(double x1, double y1, double x2, double y2, double r) {   // arcTo
             double ax = x - x1, ay = y - y1, bx = x2 - x1, by = y2 - y1, la = Math.Sqrt(ax * ax + ay * ay), lb = Math.Sqrt(bx * bx + by * by); ax /= la; ay /= la; bx /= lb; by /= lb;
             double d = r / Math.Tan(Math.Acos(ax * bx + ay * by) / 2); L(x1 + ax * d, y1 + ay * d); To(x1 + bx * d, y1 + by * d, r, ax * by - ay * bx < 0, false);
         }
         public void End(bool close) { if (open) V.F<SetI>(s, 8)(s, close ? 1 : 0); open = false; }
     }
-    IntPtr Shape(Action<Way> draw, bool fill) { IntPtr g, s; V.Ok(V.F<MkOut>(fac, 10)(fac, out g)); V.Ok(V.F<MkOut>(g, 17)(g, out s)); V.F<SetI>(s, 3)(s, 1); var w = new Way { s = s, fill = fill }; draw(w); w.End(fill); V.Ok(V.F<Hr0>(s, 9)(s)); Marshal.Release(s); return g; }
+    double[] lone; IntPtr Shape(Action<Way> draw, bool fill) { IntPtr g, s; V.Ok(V.F<MkOut>(fac, 10)(fac, out g)); V.Ok(V.F<MkOut>(g, 17)(g, out s)); V.F<SetI>(s, 3)(s, 1); var w = new Way { s = s, fill = fill }; draw(w); lone = w.n == 2 ? w.arc : null; w.End(fill); V.Ok(V.F<Hr0>(s, 9)(s)); Marshal.Release(s); return g; }
+#if SKIA   // Skia는 호를 경로로 받으면 CPU로 칠해서 올리고, 호로 받으면 그래픽 카드가 그린다
+    void Stroke(Action<Way> draw, IntPtr br, double w, IntPtr style) { IntPtr g = Shape(draw, false); if (lone == null || !Sk.Arc(rt, lone, br, (float)w, style)) V.F<DGeo>(rt, 22)(rt, g, br, (float)w, style); Marshal.Release(g); }
+#else
     void Stroke(Action<Way> draw, IntPtr br, double w, IntPtr style) { IntPtr g = Shape(draw, false); V.F<DGeo>(rt, 22)(rt, g, br, (float)w, style); Marshal.Release(g); }
+#endif
     void Fill(Action<Way> draw, IntPtr br) { IntPtr g = Shape(draw, true); V.F<FGeo>(rt, 23)(rt, g, br, IntPtr.Zero); Marshal.Release(g); }
-    void ArcLine(double r, double a, double z, string c, double w, double al, bool cap) { if (al <= 0 || z <= a) return; if (z - a >= 2 * PI - 1e-4) Circle(r, Ink(c, al), w); else Stroke(p => p.Arc(CX, CY, r, a, z), Ink(c, al), w, cap ? round : IntPtr.Zero); }
+    void ArcLine(double r, double a, double z, string c, double w, double al, bool cap) { if (al <= 0 || z <= a) return; if (z - a >= 2 * PI - 1e-4) { Circle(r, Ink(c, al), w); return; }
+#if SKIA
+        if (Sk.Arc(rt, new[] { CX, CY, r, a, z }, Ink(c, al), (float)w, cap ? round : IntPtr.Zero)) return;
+#endif
+        Stroke(p => p.Arc(CX, CY, r, a, z), Ink(c, al), w, cap ? round : IntPtr.Zero); }
     static readonly double[][] HALO = { new[] { 22, 0.07 }, new[] { 15, 0.1 }, new[] { 9, 0.16 }, new[] { 4, 0.26 } };
     void Glow(double r, double a, double z, string c, double w, double al) { if (!beatGlow) return; foreach (var h in HALO) ArcLine(r, a, z, c, w + h[0], h[1] * 0.1 * al, true); }
 
@@ -388,7 +402,7 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
     // ---------- 06 BEAT ----------
     const double LEAD = 0.03;
     void Pulse(double age, double life, double power) {   // 커버에서 퍼지는 고리. 울리기 조금 전(age가 음수)에 커버 가장자리에서 배어 나와, 울리는 순간 출발해 life초 뒤에 사라진다
-        if (age <= -LEAD || age >= life) return; double left = 1 - Math.Max(0, age) / life, r = 129.5 + (1 - Math.Pow(left, 1.9)) * 106, w = 1 + 4 * left * power, a = Ease((age + LEAD) / (LEAD + 0.015)) * left * power * lines; string c = K == DIVE ? "#ffffff" : "pink"; Glow(r, 0, 7, c, w, 0.6 * a); ArcLine(r, 0, 7, c, w, 0.5 * a, false);
+        if (age <= -LEAD || age >= life) return; double left = 1 - Math.Max(0, age) / life, r = 129.5 + (1 - Math.Pow(left, 1.9)) * 106, w = 1 + 4 * left * power, a = Ease((age + LEAD) / (LEAD + 0.015)) * left * power * lines; string c = K == DIVE ? "#ffffff" : K == UMBRA ? "#b8dff7" : theme == "bayleef" ? "#3c8c12" : theme == "coral" ? "mark" : "pink"; Glow(r, 0, 7, c, w, 0.6 * a); ArcLine(r, 0, 7, c, w, 0.5 * a, false);
     }
     double BeatAt(double t) { return BeatIn(t, beats); }
     double lines = 1, dt;
@@ -401,16 +415,16 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
     void Spun(double a, double z, bool zero) { double k = scale * rk, c = Math.Cos(a) * k * z, s = Math.Sin(a) * k * z, X = scale * rx + ox, Y = scale * ry + oy; Set(zero ? new M32(c, s, -s, c, X, Y) : new M32(c, s, -s, c, X - (c * CX - s * CY), Y - (s * CX + c * CY))); }
     void DrawCover() {
         double left = Math.Exp((spinAt - Ms()) / 70), turn = left > 0.0005 && left <= 1 ? -spinDir * PI * left : 0; if (turn != 0) Spun(turn, 1, false);
-        if (coverBrush != IntPtr.Zero) Dot(CX, CY, 124.5, coverBrush); else { Circle(3.2, Ink("line"), 1.6); Spun(turn, 0.78, true); if (K == NIHIL) SilverLogo(true); else { Stroke(w => Logo(w, false), Ink("ink"), 4.5 / 0.78, joined); Stroke(w => Logo(w, true), Ink("pink"), 4.5 / 0.78, joined); } }
+        if (coverBrush != IntPtr.Zero) Dot(CX, CY, 124.5, coverBrush); else { Circle(3.2, Ink("line"), 1.6); Spun(turn, 0.78, true); if (K == NIHIL) SilverLogo(true); else { Stroke(w => Logo(w, false), Ink(K == UMBRA ? "#f4f8fb" : "ink"), 4.5 / 0.78, joined); Stroke(w => Logo(w, true), Ink(K == UMBRA ? "#6fb6e4" : "pink"), 4.5 / 0.78, joined); } }
         Ring(); Circle(126.5, rimBrush, 5); Circle(129.4, Ink("line"), 1.2);
     }
     void DrawBeat(double beat) {
         bool on = Ready; string name = on ? D.key : "—", mm = on ? D.scale : "—"; Head("06", "BEAT", 64, 80); int b = (int)beat;
-        if (isStill) { string k = "KEY " + name; KeyMark(); double kw = Wide0(k, 20, true); Txt(k, 96, 122, KEYPX[K], Ink(K == 0 ? "ink" : K == DIVE ? "#17151c" : Lamp("KEY")), false, 0, 0, KEYF[K], K == ARCADE ? 1.15 : 1, K > 0 ? kw : 0); if (on) Txt(mm, 96 + kw + 12, 122, 14, Ink(K == DIVE ? "#5c5866" : "gray")); }
+        if (isStill) { string k = "KEY " + name; KeyMark(); double kw = Wide0(k, 20, true); Txt(k, 96, 122, KEYPX[K], Ink(K == 0 || K == UMBRA ? "ink" : K == DIVE ? "#17151c" : Lamp("KEY")), false, 0, 0, KEYF[K], K == ARCADE ? 1.15 : 1, K > 0 ? kw : 0); if (on) Txt(mm, 96 + kw + 12, 122, 14, Ink(K == DIVE ? "#5c5866" : K == UMBRA ? "#2d3a45" : "gray")); }
         Ring();
         if (isStill) {
             Glow(236, 0, 7, "pink", 1.2, 0.35); Circle(236, Ink("line"), 1.2); Platter(); Glow(126.5, 0, 7, "gray", 5, 0.5); DrawCover(); RingK(); Job j = null; bool has = songId != null && jobs.TryGetValue(songId, out j);
-            if (D != null && D.pending && !(has && j.error)) Txt("ANALYZING " + (has ? j.pct : 0) + "%", CX, CY + 184, 14, Ink(K == BALLERS ? "#d3dade" : K == DIVE ? "#ffffff" : "gray"), false, 1, 1);
+            if (D != null && D.pending && !(has && j.error)) Txt("ANALYZING " + (has ? j.pct : 0) + "%", CX, CY + 184, 14, Ink(K == BALLERS || K == UMBRA ? "#d3dade" : K == DIVE ? "#ffffff" : "gray"), false, 1, 1);
         }
         if (live) {
             lines = Clamp(lines + (paused ? -dt : dt) / 0.2, 0, 1);
@@ -420,12 +434,12 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
             }
             if (lines > 0 && (on || over)) {
                 double whole = lines; if (K == DIVE) Lane(whole); else foreach (var s in sweeps) { lines = whole * s.al * s.past; if (lines > 0.004) Past_(s.end); lines = whole * s.al; Sweep_(s.from, s.end, s.tail); } lines = whole * stay;
-                if (lines > 0) for (int k = 0; k < 3; k++) { double a = PI / 2 + k * PI * 2 / 3 + flow * ARCS[k][3], h = reach[k]; if (K == NIHIL) { Sumi(ARCS[k][0], a - h, a + h, 0.86, 0.7, ARCK[K][k], lines, ARCS[k][3] > 0); continue; } Glow(ARCS[k][0], a - h, a + h, ARCK[K][k], 4.5, lines); ArcLine(ARCS[k][0], a - h, a + h, ARCK[K][k], 4.5, lines, true); }
+                if (lines > 0) for (int k = 0; k < 3; k++) { double a = PI / 2 + k * PI * 2 / 3 + flow * ARCS[k][3], h = reach[k]; lines = whole * stay * Ease(h / 0.05); if (lines < 0.004) continue; if (K == NIHIL) { Sumi(ARCS[k][0], a - h, a + h, 0.86, 0.7, ARCK[K][k], lines, ARCS[k][3] > 0); continue; } Glow(ARCS[k][0], a - h, a + h, ARCK[K][k], 4.5, lines); ArcLine(ARCS[k][0], a - h, a + h, ARCK[K][k], 4.5, lines, true); }
                 lines = whole;
             }
             if (K == BALLERS) Deck();
-            for (int i = 0; i < 4; i++) { double a = i * PI / 2 - PI / 2; F2 p = Polar(a, 230), z = Polar(a, 243); Line(p.x, p.y, z.x, z.y, Ink(K == DIVE ? "#ffffff" : "ink"), 2); string d = (i + 1).ToString(); double nx = i == 1 ? CX + 262 : i == 3 ? CX - 262 : CX, ny = i == 0 ? CY - 255 : i == 2 ? CY + 269 : CY + 7; lit_[i] = on && !paused && i == b % 4 ? 1 : Math.Max(0, lit_[i] - dt / 0.22);   // 지나간 박자의 숫자는 짧게 옅어진다
-                for (int k = lit_[i] < 1 ? 0 : 1; k < (lit_[i] > 0 ? 2 : 1); k++) { IntPtr c = k == 0 ? Ink("gray") : Ink(LIT[K], Ease(lit_[i])); if (K == NIHIL) Pen(d, nx - PenWide(d, 15, 0) / 2, ny, 15, c, 0); else Txt(d, nx, ny, 20, c, false, 0, 1); } }
+            for (int i = 0; i < 4; i++) { double a = i * PI / 2 - PI / 2; F2 p = Polar(a, 230), z = Polar(a, 243); Line(p.x, p.y, z.x, z.y, Ink(K == DIVE || K == UMBRA ? "#ffffff" : "ink"), 2); string d = (i + 1).ToString(); double nx = i == 1 ? CX + 262 : i == 3 ? CX - 262 : CX, ny = i == 0 ? CY - 255 : i == 2 ? CY + 269 : CY + 7; lit_[i] = on && !paused && i == b % 4 ? 1 : Math.Max(0, lit_[i] - dt / 0.22);   // 지나간 박자의 숫자는 짧게 옅어진다
+                for (int k = lit_[i] < 1 ? 0 : 1; k < (lit_[i] > 0 ? 2 : 1); k++) { IntPtr c = k == 0 ? Ink(K == UMBRA ? "#2d3a45" : "gray") : Ink(LIT[K], Ease(lit_[i])); if (K == NIHIL) Pen(d, nx - PenWide(d, 15, 0) / 2, ny, 15, c, 0); else Txt(d, nx, ny, 20, c, false, 0, 1); } }
         }
         Base(); string bar = "—", tempo = "—"; if (on) { int m = Math.Max(0, b - 4), e = Math.Min(beats.Length - 1, b + 4); bar = (b / 4 + 1) + "." + (b % 4 + 1); tempo = (60.0 * (e - m) / (beats[e] - beats[m])).ToString("0.0", inv); } Stats(GL, GL + LW * 0.737, 900 + LB, "KEY", name, "SCALE", mm, "BAR", bar, "TEMPO", tempo);
     }
@@ -442,7 +456,7 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
 
     // 곡이 바뀔 때 선을 잇는다. 안쪽 세 선은 멈추지 않고 계속 돌며 길이만 바뀌고, 박자 선은 옛것이 가던 쪽으로 흘러 나가면서 새것이 위에서 자라난다
     class Swp { public double from, end, tail, al = 1, past, end0, tail0, pace, al0, past0, age; }
-    const double LEAVE = 0.45, GROW = 0.5, HOLD = 0.6; bool over; double flow, flowOff, pace = 2, wait, born = 99, calm = 99, stay = 1; double[] reach = { 0.05, 0.05, 0.05 }; List<Swp> gone = new List<Swp>(), sweeps = new List<Swp>(); Swp newest;
+    const double LEAVE = 0.45, GROW = 0.5, HOLD = 0.6; bool over; double flow, flowOff, pace = 2, wait, born = 99, calm = 99, stay = 1; double[] reach = { 0, 0, 0 }; List<Swp> gone = new List<Swp>(), sweeps = new List<Swp>(); Swp newest;
     double wasT, wasBeat, flowMs, skew, tailSkew, movedAge = 9, passed = 1; long bar_;
     static double Ease(double q) { q = Clamp(q, 0, 1); return q * q * (3 - 2 * q); }
     void HandOver() {   // 소리가 다른 곡으로 넘어갔다. 새 곡의 박자가 올 때까지 옛 움직임을 잇는다
@@ -457,7 +471,8 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
         else if (on) { int b = (int)beat; pace = Clamp(1 / Math.Max(0.01, beats[b + 1] - beats[b]), 0.5, 6); if (!paused && T < beats[0]) { flow += dt * pace; flowOff = flow - beat; } else flow = beat + flowOff; born += dt; }   // 첫 박 전에도 멈춰 서지 않는다
         bool full = on && !over && n > 1; calm = full ? calm + dt : 0; if (!over || wait > HOLD) stay = Clamp(stay + (full ? dt / 0.25 : -dt / 0.3), 0, 1);
         double f = full ? Clamp(T * SFPS, 0, n - 1.001) : 0, slow = 0.12 * (1 - Ease(calm / 0.6)), near = slow > 0.001 ? 1 - Math.Exp(-dt / slow) : 1; int fi = (int)f;
-        for (int k = 0; k < 3; k++) { double to = full ? 0.05 + 1.35 * (env[k][fi] + (env[k][fi + 1] - env[k][fi]) * (f - fi)) : 0.05; reach[k] = near < 1 ? reach[k] + (to - reach[k]) * near : to; }
+        // 길이는 그 음역의 소리 크기이고 0부터 시작한다. VU 미터가 비면 세 선도 0이고, 미터가 12dB 차오르는 동안 제 길이가 된다
+        double low = VuLow, heard = Clamp((10 * Math.Log10(Math.Max(vms[0], vms[1]) + 1e-9) - low) / 12, 0, 1); for (int k = 0; k < 3; k++) { double v = full ? env[k][fi] + (env[k][fi + 1] - env[k][fi]) * (f - fi) : 0, to = 1.4 * v * heard; reach[k] = near < 1 ? reach[k] + (to - reach[k]) * near : to; }
         sweeps.Clear(); for (int i = gone.Count - 1; i >= 0; i--) { var g = gone[i]; g.age += dt; if (g.age >= LEAVE) { gone.RemoveAt(i); continue; } double q = Ease(g.age / LEAVE), tip = g.end0 + g.pace * g.age; g.end = top + tip; g.from = top + tip * q; g.tail = g.tail0 * (1 - q); g.al = g.al0 * (1 - Ease(g.age / LEAVE * 2 - 1)); g.past = g.past0 * (1 - Ease(g.age / 0.25)); sweeps.Add(g); }
         if (!on || over) return; double grow = Ease(born / GROW), rest = 1 - Ease(movedAge / 0.4); if (newest == null) { newest = new Swp(); bar_ = (long)(beat / 4); passed = 1; skew = tailSkew = rest = 0; }
         double at = beat * PI / 2 + skew * rest; long bar = (long)Math.Floor(at / (2 * PI) + 1e-9); if (!moved && bar > bar_ && beat >= 4) passed = 0; else if (!paused) passed = Math.Min(1, movedAge < 1 ? passed + dt / 0.6 : Math.Max(passed, (at * 2 / PI - bar * 4) / 3.9)); bar_ = bar;   // 마디가 바뀌면 지난 원은 한 마디 내내 제자리에서 옅어진다
@@ -510,7 +525,7 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
     }
 
     // ---------- 02 METER ----------
-    float[] bufL = new float[END], bufR = new float[END]; double[] bars = new double[NB], peaks = new double[NB];
+    float[] bufL = new float[END], bufR = new float[END]; double[] bars = new double[NB], peaks = new double[NB]; static int BarAt(int i) { return (int)Math.Floor(BIN(30 * Math.Pow(16000 / 30.0, i / (double)NB)) + 0.5); } static readonly int[] BARAT = Enumerable.Range(0, NB + 1).Select(BarAt).ToArray();
     double[] vms = new double[2], vpk = { -90, -90 }, vhold = new double[2]; double tpMax, rmsMax, levAt = -1; List<double[]> runs = new List<double[]>();
     void Fold(double[] run, double from) {
         int k = lev.Length / 2; for (int i = (int)(from * 50), z = Math.Min(k - 1, (int)(run[1] * 50)); i <= z; i++) if (lev[2 * i] > tpMax) tpMax = lev[2 * i];
@@ -518,6 +533,7 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
     }
     static string Neg(double v) { return v.ToString("0.0", inv).Replace("-", "−"); }
     void DrawMeter() { if (K != ENDLESS && K != DIVE) { DrawMeter_(); return; } inks["pink"] = pinkMeter; try { DrawMeter_(); } finally { inks["pink"] = pinkWas; } }   // 그래프는 모두 초록, 분홍은 강조에만 쓴다
+    F2[] scope = new F2[0];
     void DrawMeter_() {
         Head("02", "METER", GR, 80 + MT); double WW = SUB[2] + BW - GR, X = GR + 4, XW = WW - 8, by = 188 + MT; bool on = D != null;
         if (live && on) {
@@ -535,34 +551,35 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
         if (live && on) Listen();
         if (live && started && on) {
             int span = (int)Math.Ceiling((BW - 2) * step) + 1, o = END - span; for (int i = o; i > Math.Max(1, o - 1400); i--) if (bufL[i - 1] < 0 && bufL[i] >= 0) { o = i; break; }
-            Clip(SUB[0] + 1, Y + 1, BW - 2, BH - 2, () => { for (int c = 1; c >= 0; c--) { var b = c == 1 ? bufR : bufL; Stroke(p => { for (int i = 0; i <= BW - 2; i++) p.L(SUB[0] + 1 + i, cy - Clamp(b[Math.Min(END - 1, o + (int)Math.Floor(i * step + 0.5))], -1, 1) * amp); }, Ink(c == 1 ? "gray" : "pink"), c == 1 ? 1.3 : 2.4, bevel); } });
+            Clip(SUB[0] + 1, Y + 1, BW - 2, BH - 2, () => { for (int c = 1; c >= 0; c--) { var b = c == 1 ? bufR : bufL; int many = (int)(BW - 2) + 1; if (scope.Length < many) scope = new F2[many]; double sx = SUB[0] + 1; for (int i = 0; i < many; i++) scope[i] = new F2(sx + i, cy - Clamp(b[Math.Min(END - 1, o + (int)Math.Floor(i * step + 0.5))], -1, 1) * amp); Stroke(p => p.Ls(scope, many), Ink(c == 1 ? "gray" : "pink"), c == 1 ? 1.3 : 2.4, bevel); } });
             Cloud(vx, cy, R);
         }
         if (live && on) {
             double f = paused || n < 2 ? -1 : Clamp(T * SFPS, 0, n - 1.001), fall = Math.Exp(-dt / 0.15); int fi = (int)Math.Floor(f), top = 0;
             for (int i = 0; i < NB; i++) {
                 if (f < 0) bars[i] = bars[i] < 0.002 ? 0 : bars[i] * fall;
-                else { int a = (int)Math.Floor(BIN(30 * Math.Pow(16000 / 30.0, i / (double)NB)) + 0.5), z = Math.Max(a + 1, (int)Math.Floor(BIN(30 * Math.Pow(16000 / 30.0, (i + 1) / (double)NB)) + 0.5)); double m = 0; for (int b = a; b < z; b++) { double u = raw[fi * SB + b]; m = Math.Max(m, u + (raw[(fi + 1) * SB + b] - u) * (f - fi)); } bars[i] = Clamp((m / 255 * 75 - 3) / 72, 0, 1); }
+                else { int a = BARAT[i], z = Math.Max(a + 1, BARAT[i + 1]); double m = 0; for (int b = a; b < z; b++) { double u = raw[fi * SB + b]; m = Math.Max(m, u + (raw[(fi + 1) * SB + b] - u) * (f - fi)); } bars[i] = Clamp((m / 255 * 75 - 3) / 72, 0, 1); }
                 if (bars[i] > bars[top]) top = i; peaks[i] = Math.Max(bars[i], peaks[i] - 1.3 * dt);
             }
-            if (started) { double bs = Y + BH - 6, sx = SUB[1] + 11, sw = (BW - 21) / NB, bw = sw * 0.58, sh = BH - 44; for (int i = 0; i < NB; i++) { double x = sx + i * sw; Rect(x, bs - bars[i] * sh, bw, bars[i] * sh, Ink(i == top && bars[i] > 0.05 ? "pink" : "ink")); Rect(x, bs - 3 - peaks[i] * sh, bw, 2.1, Ink("pink")); } }
+            if (started) { double bs = Y + BH - 6, sx = SUB[1] + 11, sw = (BW - 21) / NB, bw = sw * 0.58, sh = BH - 44; if (bars[top] <= 0.05) top = -1; var br = Ink("ink"); for (int i = 0; i < NB; i++) if (i != top) Rect(sx + i * sw, bs - bars[i] * sh, bw, bars[i] * sh, br); br = Ink("pink"); if (top >= 0) Rect(sx + top * sw, bs - bars[top] * sh, bw, bars[top] * sh, br); for (int i = 0; i < NB; i++) Rect(sx + i * sw, bs - 3 - peaks[i] * sh, bw, 2.1, br); }
         }
         DrawVU(); string mom = "—"; if (momentAt >= 0 && (T < momentAt - 0.05 || T >= momentAt + 0.4)) momentAt = -1;
         if (Ready && lufsM.Length > 0) { double xx = T * 10; int j = (int)Clamp(Math.Floor(xx), 0, lufsM.Length - 1); double v0 = lufsM[j], l = v0 + ((j + 1 < lufsM.Length ? lufsM[j + 1] : v0) - v0) * (xx - j); mom = (l <= -70 || momentAt >= 0 ? "−∞" : Neg(l)) + " LUFS"; }
         Stat("MOMENTARY", mom, SUB[0], 398 + MT + RM); Stat("INTEGRATED", !on || double.IsNaN(D.integ) ? "—" : Neg(D.integ) + " LUFS", SUB[1], 398 + MT + RM); Stat("RMS MAX", !on ? "—" : (rmsMax > 1e-10 ? Neg(10 * Math.Log10(rmsMax) + 3.0103) : "−∞") + " dB", SUB[2], 398 + MT + RM);
     }
     // 점 820개를 하나씩 그리면 한 장 그리는 시간의 절반이 든다. 픽셀마다 덮인 넓이를 세어 그림 한 장으로 그린다
-    IntPtr cloud; int cloudW, cloudH; float[] cover_ = new float[0]; int[] cloudPx = new int[0];
+    IntPtr cloud; int cloudW, cloudH, cloudL, cloudT, cloudR, cloudB; float[] cover_ = new float[0]; int[] cloudPx = new int[0];
     void Cloud(double vx, double cy, double R) {
         double l = (vx - R) * scale + ox, t = (cy - R) * scale + oy, r = l + 2 * R * scale, b = t + 2 * R * scale; int x0 = (int)Math.Floor(l), y0 = (int)Math.Floor(t), w = (int)Math.Ceiling(r) - x0, h = (int)Math.Ceiling(b) - y0; if (w < 1 || h < 1) return;
-        if (cloud == IntPtr.Zero || w != cloudW || h != cloudH) { Drop(ref cloud); cloudW = w; cloudH = h; cover_ = new float[w * h]; cloudPx = new int[w * h]; fixed (int* p = cloudPx) cloud = Bmp(p, w, h, w * 4); } else Array.Clear(cover_, 0, w * h);
+        if (cloud == IntPtr.Zero || w != cloudW || h != cloudH) { Drop(ref cloud); cloudW = w; cloudH = h; cover_ = new float[w * h]; cloudPx = new int[w * h]; fixed (int* p = cloudPx) cloud = Bmp(p, w, h, w * 4); } else for (int y = cloudT; y < cloudB; y++) Array.Clear(cover_, y * w + cloudL, cloudR - cloudL);
+        int L = w, U = h, Q = 0, D_ = 0;   // 점이 놓인 자리만 지우고, 칠하고, 올린다
         double k = R * 0.7 * scale, mx0 = vx * scale + ox - x0 - scale, my0 = cy * scale + oy - y0 - scale, side = 2.2 * scale; l -= x0; r -= x0; t -= y0; b -= y0;
-        fixed (float* a = cover_) for (int i = END - 4096; i < END; i += 5) {
-            double p = mx0 + (bufR[i] - bufL[i]) * k, q = my0 - (bufL[i] + bufR[i]) * k, p1 = Math.Min(p + side, r), q1 = Math.Min(q + side, b); if (p < l) p = l; if (q < t) q = t; if (p1 <= p || q1 <= q) continue;
-            for (int y = (int)q; y < q1; y++) { double v = Math.Min(y + 1, q1) - Math.Max(y, q); for (int x = (int)p; x < p1; x++) { float* c = a + y * w + x; *c += (float)(v * (Math.Min(x + 1, p1) - Math.Max(x, p))) * (1 - *c); } }
+        double* wx = stackalloc double[(int)side + 3]; fixed (float* a = cover_) for (int i = END - 4096; i < END; i += 5) {
+            double p = mx0 + (bufR[i] - bufL[i]) * k, q = my0 - (bufL[i] + bufR[i]) * k, p1 = Math.Min(p + side, r), q1 = Math.Min(q + side, b); if (p < l) p = l; if (q < t) q = t; if (p1 <= p || q1 <= q) continue; if ((int)p < L) L = (int)p; if ((int)q < U) U = (int)q; if (p1 > Q) Q = (int)Math.Ceiling(p1); if (q1 > D_) D_ = (int)Math.Ceiling(q1);
+            int xa = (int)p, xn = 0; for (int x = xa; x < p1; x++) wx[xn++] = Math.Min(x + 1, p1) - Math.Max(x, p); for (int y = (int)q; y < q1; y++) { double v = Math.Min(y + 1, q1) - Math.Max(y, q); float* c = a + y * w + xa; for (int x = 0; x < xn; x++, c++) *c += (float)(v * wx[x]) * (1 - *c); }
         }
-        Ink("pink"); var ink = inks["pink"]; for (int i = 0; i < w * h; i++) cloudPx[i] = cover_[i] == 0 ? 0 : Pack(ink, cover_[i] * ink[3]);
-        fixed (int* p = cloudPx) V.Ok(V.F<CopyMem>(cloud, 10)(cloud, null, p, w * 4)); Set(new M32(1, 0, 0, 1, 0, 0)); Image_(cloud, new F4(x0, y0, x0 + w, y0 + h), new F4(0, 0, w, h)); Base();
+        cloudL = L; cloudT = U; cloudR = Q; cloudB = D_; if (Q <= L) { cloudT = cloudB = 0; return; } Ink("pink"); var ink = inks["pink"]; for (int y = U; y < D_; y++) for (int i = y * w + L, z = y * w + Q; i < z; i++) cloudPx[i] = cover_[i] == 0 ? 0 : Pack(ink, cover_[i] * ink[3]);
+        int* area = stackalloc int[4]; area[0] = L; area[1] = U; area[2] = Q; area[3] = D_; fixed (int* p = cloudPx) V.Ok(V.F<CopyMem>(cloud, 10)(cloud, area, p + U * w + L, w * 4)); Set(new M32(1, 0, 0, 1, 0, 0)); Image_(cloud, new F4(x0 + L, y0 + U, x0 + Q, y0 + D_), new F4(L, U, Q, D_)); Base();
     }
     unsafe delegate int CopyMem(IntPtr o, void* area, void* px, int pitch);
     Kept Wave(bool played, double XW) {
@@ -571,13 +588,19 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
             if (played && Ready) Stroke(p => { for (int x = 0; x < XW; x += 2) { int i = (int)(x / XW * dur * 10); p.L(x, 55 - Clamp(((i < lufsS.Length ? lufsS[i] : -60) + 40) / 40, 0, 1) * 54); } }, Ink("pink"), 1.8, IntPtr.Zero);
         });
     }
+    double VuLow { get { return vuMin * (SEG - 0.5) / SEG; } }   // VU 미터의 맨 아래 칸이 켜지는 크기
+    Kept VuAll(bool lit, double x0, double y0, double h, double px, double py) {
+        double sh = h / SEG; return Keep(lit ? "vuOn" : "vuOff", theme + vuMin + "|" + x0 + "|" + y0 + "|" + h, 24 + 2 / scale, h + 2 / scale, () => { Set(new M32(scale, 0, 0, scale, ox - px, oy - py)); for (int c = 0; c < 2; c++) for (int i = 0; i < SEG; i++) { double d = vuMin * (i + 0.5) / SEG; Rect(x0 + c * 13, y0 + i * sh + 1, 11, sh - 2, lit ? VuInk(i, d) : Ink("faint")); } });
+    }
     void DrawVU() {
         double x0 = GE - 36, y0 = 123 + MT, h = 231 + RM, sh = h / SEG; if (isStill) Box(x0, 117 + MT, GE - x0, 243 + RM, null); if (!live) return; Hear();
         double v = Math.Round(20 * Math.Log10(tpMax > 0 ? tpMax : 1e-12), 2); string s = v < -200 ? "−∞" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.Abs(v).ToString("0.00", inv); Txt(s, GE - 18, 107.5 + MT, s.Length > 5 ? 10 : 12, Ink(v > 0 ? "mark" : "ink"), true, 0, 1);
+        double px = Math.Floor((x0 + 6) * scale + ox), py = Math.Floor(y0 * scale + oy); Kept lit = VuAll(true, x0 + 6, y0, h, px, py), off = VuAll(false, x0 + 6, y0, h, px, py);
         for (int c = 0; c < 2; c++) {
             var buf = c == 1 ? bufR : bufL; double sum = 0, pk = 0; if (started && D != null) for (int i = END - 1024; i < END; i++) { double a = buf[i]; sum += a * a; if (Math.Abs(a) > pk) pk = Math.Abs(a); } sum /= 1024; vms[c] += (sum - vms[c]) * (sum > vms[c] ? 1 : 1 - Math.Exp(-dt / 0.13));
             double p = 20 * Math.Log10(pk + 1e-6), db = 10 * Math.Log10(vms[c] + 1e-9), x = x0 + 6 + c * 13; if (p >= vpk[c]) { vpk[c] = p; vhold[c] = 1; } else if ((vhold[c] -= dt) < 0) vpk[c] -= 24 * dt;
-            for (int i = 0; i < SEG; i++) { double d = vuMin * (i + 0.5) / SEG; Rect(x, y0 + i * sh + 1, 11, sh - 2, db >= d ? VuInk(i, d) : Ink("faint")); }
+            int on = 0; while (on < SEG && db < vuMin * (on + 0.5) / SEG) on++; double cut = Math.Floor((y0 + on * sh) * scale + oy + 0.5) - py, half = Math.Floor((x0 + 18) * scale + ox + 0.5) - px, l = c * half, r = c == 0 ? half : off.w; Set(new M32(1, 0, 0, 1, 0, 0));
+            if (on > 0) { double b = on == SEG ? off.h : cut; Image_(off.bmp, new F4(px + l, py, px + r, py + b), new F4(l, 0, r, b)); } if (on < SEG) { double t = on == 0 ? 0 : cut; Image_(lit.bmp, new F4(px + l, py + t, px + r, py + lit.h), new F4(l, t, r, lit.h)); } Base();
             if (vpk[c] > vuMin) Rect(x, Clamp(y0 + h * vpk[c] / vuMin, y0, y0 + h - 2), 11, 2, Ink(vpk[c] > -0.1 ? "pink" : "ink"));
         }
     }
@@ -613,30 +636,30 @@ static readonly double[][] ARCS = { new double[] { 152, 35, 230, 0.31 }, new dou
     static readonly string[] PITCH = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
     static string Note(double f) { int m = (int)Math.Floor(69 + 12 * Math.Log(f / 440, 2) + 0.5); return PITCH[m % 12] + (m / 12 - 1); }
     static string Freq(double f) { return f >= 1000 ? (f / 1000).ToString("0.0", inv) + " kHz" : Math.Floor(f + 0.5) + " Hz"; }
-static double Db(double v, int i) { return v / 255 * 75 - 85 - 3 * Math.Log(HZ(i) / 1000, 2); }
-    double[][] shapes; double[] shapeF;
+    static readonly double[] TILT = Enumerable.Range(0, SB).Select(i => 3 * Math.Log(HZ(i) / 1000, 2)).ToArray(); static double Db(double v, int i) { return v / 255 * 75 - 85 - TILT[i]; }
+    double[][] shapes; double[] shapeF, shapeL;
     void Shapes() {
-        double df = 44100.0 / 8192; Func<double, double> lobe = d => (d = Math.Abs(d)) < 1e-4 ? 1 : Math.Abs(d - 1) < 1e-4 ? 0.5 : Math.Abs(Math.Sin(PI * d) / (PI * d * (1 - d * d))); shapes = new double[305][]; shapeF = new double[305];
+        double df = 44100.0 / 8192; Func<double, double> lobe = d => (d = Math.Abs(d)) < 1e-4 ? 1 : Math.Abs(d - 1) < 1e-4 ? 0.5 : Math.Abs(Math.Sin(PI * d) / (PI * d * (1 - d * d))); shapes = new double[305][]; shapeF = new double[305]; shapeL = new double[305];
         for (int k = 0; k < 305; k++) {
-            double f = shapeF[k] = 28 * Math.Pow(2, k / 96.0); var db = shapes[k] = new double[LOWS]; Func<double, double> at = j => lobe(j - f / df);
+            double f = shapeF[k] = 28 * Math.Pow(2, k / 96.0); shapeL[k] = Math.Log(f, 2); var db = shapes[k] = new double[LOWS]; Func<double, double> at = j => lobe(j - f / df);
             for (int i = 0; i < LOWS; i++) { int a = (int)Math.Ceiling(20 * Math.Pow(1000, i / (double)SB) / df), b = (int)Math.Ceiling(20 * Math.Pow(1000, (i + 1) / (double)SB) / df); double p = HZ(i) / df, v = 0; int c = (int)p; if (b > a) for (int j = a; j < b; j++) v = Math.Max(v, at(j)); else v = at(c) * (1 - p + c) + at(c + 1) * (p - c); db[i] = 20 * Math.Log10(Math.Max(v, 1e-3)); }
         }
     }
     double BassAt(int f) {
         int a = Math.Max(0, f - 2), z = Math.Min(n - 1, f + 2), bi = 0; double loud = 0; var db = new double[LOWS];
         for (int i = 0; i < LOWS; i++) { double v = 0; for (int j = a; j <= z; j++) v += raw[j * SB + i]; v /= z - a + 1; db[i] = Db(v, i); if (HZ(i) > 28 && HZ(i) < 250 && (bi == 0 || db[i] > db[bi])) { bi = i; loud = v; } }
-        if (loud < 90) return 0; if (shapes == null) Shapes(); double best = 0, least = double.MaxValue;
+        if (loud < 90) return 0; if (shapes == null) Shapes(); double best = 0, least = double.MaxValue, at = Math.Log(HZ(bi), 2); int lo = Math.Max(0, bi - 3), hi = Math.Min(LOWS - 1, bi + 3); var us = new double[LOWS]; for (int i = lo; i <= hi; i++) us[i] = Math.Pow(10, (db[i] - db[bi]) / 20);
         for (int k = 0; k < shapes.Length; k++) {
-            if (Math.Abs(Math.Log(shapeF[k] / HZ(bi), 2)) > 1 / 6.0) continue; double w = 0, m = 0, q = 0;
-            for (int i = Math.Max(0, bi - 3); i <= Math.Min(LOWS - 1, bi + 3); i++) { double u = Math.Pow(10, (db[i] - db[bi]) / 20), d = db[i] - shapes[k][i]; w += u; m += u * d; q += u * d * d; }
+            if (Math.Abs(shapeL[k] - at) > 1 / 6.0) continue; double w = 0, m = 0, q = 0;
+            for (int i = lo; i <= hi; i++) { double u = us[i], d = db[i] - shapes[k][i]; w += u; m += u * d; q += u * d * d; }
             double err = q / w - (m / w) * (m / w); if (err < least) { least = err; best = shapeF[k]; }
         }
         return best;
     }
-    double[] even;
+    double[] even, loudAt, share;   // loudAt: 스펙트로그램 값 하나의 소리 크기, share: 그 음역의 몫. 값이 바뀔 때마다 거듭제곱 1,760번을 하지 않는다
     double BrightAt(int f) {
-        if (even == null) { even = new double[SB]; for (int i = 0; i < SB; i++) { int w = HZ(i) < 300 ? 4 : HZ(i) < 1500 ? 2 : 1; double k = 0.0432 * HZ(i) / (21.5 / w) / 1.5; even[i] = Math.Max(1, Math.Sqrt(2 * (Math.Log(Math.Max(k, 1)) + 0.577)) / 1.253) / Math.Sqrt(w); } }
-        double sum = 0, all = 0; for (int j = Math.Max(0, f - 5); j <= Math.Min(n - 1, f + 5); j++) for (int i = 0; i < SB; i++) { int v = raw[j * SB + i]; if (v > 0) { double u = Math.Pow(10, Db(v, i) / 20) * HZ(i) / even[i]; all += u; sum += u * HZ(i); } }
+        if (even == null) { even = new double[SB]; for (int i = 0; i < SB; i++) { int w = HZ(i) < 300 ? 4 : HZ(i) < 1500 ? 2 : 1; double k = 0.0432 * HZ(i) / (21.5 / w) / 1.5; even[i] = Math.Max(1, Math.Sqrt(2 * (Math.Log(Math.Max(k, 1)) + 0.577)) / 1.253) / Math.Sqrt(w); } loudAt = new double[256]; share = new double[SB]; for (int v = 0; v < 256; v++) loudAt[v] = Math.Pow(10, (v / 255.0 * 75 - 85) / 20); for (int i = 0; i < SB; i++) share[i] = Math.Pow(10, -TILT[i] / 20) * HZ(i) / even[i]; }
+        double sum = 0, all = 0; int first = Math.Max(0, f - 5) * SB, last = (Math.Min(n - 1, f + 5) + 1) * SB; for (int i = 0; i < SB; i++) { double u = 0; for (int j = first + i; j < last; j += SB) { int v = raw[j]; if (v > 0) u += loudAt[v]; } u *= share[i]; all += u; sum += u * HZS[i]; }
         return all > 0 ? sum / all : 0;
     }
 
