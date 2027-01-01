@@ -386,7 +386,7 @@ dependencies = [
 
 [[package]]
 name = "toneko-engine"
-version = "1.9.1"
+version = "1.9.5"
 dependencies = [
  "cc",
  "encoding_rs",
