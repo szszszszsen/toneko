@@ -1,6 +1,6 @@
 // 맥판의 그리기. ui\*.cs는 모든 그리기를 V.F<함수꼴>(대상, 번호)로 부른다. Windows에서는 그것이 Direct2D와 DirectWrite의 함수고, 맥에서는 이 파일이 같은 일을 Skia로 한다.
 // 그래서 화면 코드는 두 판이 똑같은 파일을 쓴다. 대상(IntPtr)은 진짜 주소가 아니라 아래 표의 번호다
-using System; using System.Collections.Generic; using System.IO; using System.Runtime.InteropServices; using SkiaSharp; using Real = System.Runtime.InteropServices.Marshal; using HB = HarfBuzzSharp;
+using System; using System.Linq; using System.Collections.Generic; using System.IO; using System.Runtime.InteropServices; using SkiaSharp; using Real = System.Runtime.InteropServices.Marshal; using HB = HarfBuzzSharp;
 
 static class V {
     static class Of<T> { public static readonly T[] fn = new T[128]; }
@@ -40,9 +40,9 @@ unsafe partial class Full {
             public void Size(int w, int h) { this.w = Math.Max(1, w); this.h = Math.Max(1, h); if (shot != null) shot.Dispose(); shot = null; if (s != null) s.Dispose(); s = null; c = null; if (!Late) { s = Make(Info(this.w, this.h)); c = s.Canvas; } }
 #if MAC
             bool Late { get { return hwnd != IntPtr.Zero && Mac.Direct; } }   // 창의 그림은 그릴 때마다 Metal에게 새로 받는다
-            static SKSurface Make(SKImageInfo i) { return Mac.Surface(i); } void Take() { if (!Late) return; s = Mac.Begin(Info(w, h)); c = s.Canvas; } public void Give() { Mac.End(s); if (!Late) return; s.Dispose(); s = null; c = null; }
+            public static SKImage Up(SKImage i) { if (Mac.Gpu == null) return i; var t = i.ToTextureImage(Mac.Gpu, false, true); if (t == null || t == i) return i; i.Dispose(); return t; } static SKSurface Make(SKImageInfo i) { return Mac.Surface(i); } void Take() { if (!Late) return; s = Mac.Begin(Info(w, h)); c = s.Canvas; } public void Give() { Mac.End(s); if (!Late) return; s.Dispose(); s = null; c = null; }
 #else
-            const bool Late = false; static SKSurface Make(SKImageInfo i) { return SKSurface.Create(i); } void Take() { }
+            public static SKImage Up(SKImage i) { return i; } const bool Late = false; static SKSurface Make(SKImageInfo i) { return SKSurface.Create(i); } void Take() { }
 #endif
             public SKImage Shot() { return shot ?? (shot = s.Snapshot()); }
             public void Start() { if (shot != null) shot.Dispose(); shot = null; Take(); c.ResetMatrix(); m = new M32(1, 0, 0, 1, 0, 0); }
@@ -51,29 +51,30 @@ unsafe partial class Full {
             public void Dispose() { if (shot != null) shot.Dispose(); if (s != null) s.Dispose(); }
         }
         static SKImageInfo Info(int w, int h) { return new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul); }
-        class Pic : IDisposable { public SKImage im; public Target of; public int w, h; public SKImage Now { get { return of != null ? of.Shot() : im; } } public void Dispose() { if (im != null) im.Dispose(); } }
+        class Pic : IDisposable { public SKImage im; public Target of; public int w, h, x, y; public SKImage Now { get { return of != null ? of.Shot() : im; } } public void Dispose() { if (im != null) im.Dispose(); } }
 
         // ---------- 붓 ----------
         class Stops : IDisposable { public SKColorF[] c; public float[] at; public void Dispose() { } }
         class Brush : IDisposable {
-            public int kind; public F4 color; public float opacity = 1; public M32 m = new M32(1, 0, 0, 1, 0, 0); public Stops st; public F2 a, b; public float rx, ry; public SKImage im; public int ex, ey;   // 0 한 색, 1 곧은 그라데이션, 2 둥근 그라데이션, 3 그림
-            SKShader made; readonly SKPaint p = new SKPaint { IsAntialias = true, StrokeMiter = 10 };
+            public int kind; public F4 color; public float opacity = 1; public M32 m = new M32(1, 0, 0, 1, 0, 0); public Stops st; public F2 a, b; public float rx, ry; public SKImage im; public IntPtr hold; public int ex, ey; public double turn; SKShader whole;   // 0 한 색, 1 곧은 그라데이션, 2 둥근 그라데이션, 3 그림(hold는 그 그림의 번호), 4 원뿔 그라데이션
+            SKBlendMode mix = SKBlendMode.SrcOver; bool stroked, dashed; float wide = -1; SKStrokeCap cap = SKStrokeCap.Butt; SKStrokeJoin join = SKStrokeJoin.Miter; SKShader made; readonly SKPaint p = new SKPaint { IsAntialias = true, StrokeMiter = 10 };
             static SKShaderTileMode Tile(int v) { return v == 1 ? SKShaderTileMode.Repeat : v == 2 ? SKShaderTileMode.Mirror : SKShaderTileMode.Clamp; }
             public void Changed() { if (made != null) { p.Shader = null; made.Dispose(); made = null; } }
             SKShader Make() {
                 var q = Mat(m); if (kind == 1) return SKShader.CreateLinearGradient(new SKPoint(a.x, a.y), new SKPoint(b.x, b.y), st.c, null, st.at, SKShaderTileMode.Clamp, q);
+                if (kind == 4) { if (whole == null) whole = SKShader.CreateSweepGradient(new SKPoint(a.x, a.y), st.c, null, st.at, st.c[0].Alpha == 0 ? SKShaderTileMode.Decal : SKShaderTileMode.Clamp, 0, b.x); var r = SKMatrix.CreateRotation((float)turn, a.x, a.y); return whole.WithLocalMatrix(q.PreConcat(r)); }
                 if (kind == 3) return SKShader.CreateImage(im, Tile(ex), Tile(ey), new SKSamplingOptions(SKFilterMode.Linear), q);
                 var o = Mat(new M32(rx, 0, 0, ry, a.x, a.y)); q = q.PreConcat(o); if (b.x == 0 && b.y == 0) return SKShader.CreateRadialGradient(new SKPoint(0, 0), 1, st.c, null, st.at, SKShaderTileMode.Clamp, q);
                 return SKShader.CreateTwoPointConicalGradient(new SKPoint(b.x / rx, b.y / ry), 0, new SKPoint(0, 0), 1, st.c, null, st.at, SKShaderTileMode.Clamp, q);
             }
             public SKPaint Paint(Target t) {
                 if (kind == 0) p.ColorF = new SKColorF(color.a, color.b, color.c, color.d * opacity); else { if (made == null) p.Shader = made = Make(); p.ColorF = new SKColorF(0, 0, 0, opacity); }
-                p.BlendMode = t.mix; p.Style = SKPaintStyle.Fill; p.PathEffect = null; return p;
+                if (mix != t.mix) p.BlendMode = mix = t.mix; if (stroked) { p.Style = SKPaintStyle.Fill; stroked = false; } if (dashed) { p.PathEffect = null; dashed = false; } return p;
             }
             public SKPaint Line(Target t, float w, IntPtr style) {
-                var q = Paint(t); q.Style = SKPaintStyle.Stroke; q.StrokeWidth = w; var s = style == IntPtr.Zero ? null : Of<Pen>(style); q.StrokeCap = s == null ? SKStrokeCap.Butt : s.cap; q.StrokeJoin = s == null ? SKStrokeJoin.Miter : s.join; if (s != null && s.dash != null) q.PathEffect = s.Dash(w); return q;
+                var q = Paint(t); q.Style = SKPaintStyle.Stroke; stroked = true; if (wide != w) q.StrokeWidth = wide = w; var s = style == IntPtr.Zero ? null : Of<Pen>(style); var c = s == null ? SKStrokeCap.Butt : s.cap; var j = s == null ? SKStrokeJoin.Miter : s.join; if (cap != c) q.StrokeCap = cap = c; if (join != j) q.StrokeJoin = join = j; if (s != null && s.dash != null) { q.PathEffect = s.Dash(w); dashed = true; } return q;
             }
-            public void Dispose() { Changed(); p.Dispose(); if (im != null) im.Dispose(); }
+            public void Dispose() { Changed(); p.Dispose(); if (whole != null) whole.Dispose(); if (hold != IntPtr.Zero) Marshal.Release(hold); else if (im != null) im.Dispose(); }
         }
         class Pen : IDisposable {
             public SKStrokeCap cap; public SKStrokeJoin join; public float[] dash; float of; SKPathEffect made;
@@ -93,7 +94,7 @@ unsafe partial class Full {
             public SKFont At(float size) { SKFont f; if (sizes.TryGetValue(size, out f)) return f; if (sizes.Count > 60) { foreach (var q in sizes.Values) q.Dispose(); sizes.Clear(); } return sizes[size] = Make(t, size); }
             public SKFont Unit { get { return unit ?? (unit = Make(t, t.UnitsPerEm)); } }
             public HB.Font Hb { get {
-                if (hb == null) { int no; using (var s = t.OpenStream(out no)) { int n = (int)s.Length; IntPtr d = Real.AllocHGlobal(n); s.Read(d, n); using (var b = new HB.Blob(d, n, HB.MemoryMode.ReadOnly, () => Real.FreeHGlobal(d))) using (var f = new HB.Face(b, no)) { f.UnitsPerEm = t.UnitsPerEm; hb = new HB.Font(f); hb.SetScale(t.UnitsPerEm, t.UnitsPerEm); hb.SetFunctionsOpenType(); } } }
+                if (hb == null) using (var f = new HB.Face((face, tag) => { uint g = tag; int n = t.GetTableSize(g); if (n <= 0) return null; IntPtr d = Real.AllocHGlobal(n); if (!t.TryGetTableData(g, 0, n, d)) { Real.FreeHGlobal(d); return null; } return new HB.Blob(d, n, HB.MemoryMode.ReadOnly, () => Real.FreeHGlobal(d)); })) { f.UnitsPerEm = t.UnitsPerEm; f.GlyphCount = t.GlyphCount; hb = new HB.Font(f); hb.SetScale(t.UnitsPerEm, t.UnitsPerEm); hb.SetFunctionsOpenType(); }   // 글꼴 전체(한글 글꼴은 20MB가 넘는다)가 아니라 HarfBuzz가 찾는 표만 건넨다
                 return hb; } }
             static int U(byte[] b, int i) { return b == null || i + 1 >= b.Length ? 0 : b[i] << 8 | b[i + 1]; } static int I(byte[] b, int i) { return (short)U(b, i); }
             static uint Tag(string s) { return (uint)(s[0] << 24 | s[1] << 16 | s[2] << 8 | s[3]); }
@@ -102,6 +103,13 @@ unsafe partial class Full {
                 if (fm != null) return fm; byte[] o, h; if (!t.TryGetTableData(Tag("OS/2"), out o)) o = null; if (!t.TryGetTableData(Tag("hhea"), out h)) h = null; int up = I(h, 4), down = -I(h, 6), gap = I(h, 8), x = U(o, 0) >= 2 ? I(o, 86) : 0;
                 if (o != null && (U(o, 62) & 128) != 0) { up = I(o, 68); down = -I(o, 70); gap = I(o, 72); } else if (o != null && U(o, 74) + U(o, 76) > 0) { int a = U(o, 74), d = U(o, 76); gap = Math.Max(0, gap - (a + d - up - down)); up = a; down = d; }
                 if (x <= 0) using (var q = Unit.GetGlyphPath(Unit.GetGlyph('x'))) if (q != null) x = (int)Math.Round(-q.TightBounds.Top); fm = new ushort[16]; fm[0] = (ushort)t.UnitsPerEm; fm[1] = (ushort)up; fm[2] = (ushort)down; fm[3] = (ushort)gap; fm[5] = (ushort)x; return fm;
+            }
+            // 같은 글을 매 프레임 새로 묶지 않는다. 묶음이 그대로면 Skia도 그래픽 카드에 올린 글자를 다시 쓴다
+            class Said { public ushort[] id; public F2[] at; public float size; public SKTextBlob b; } readonly Dictionary<int, Said> said = new Dictionary<int, Said>();
+            public SKTextBlob Say(ref Run r) {
+                var off = (F2*)r.offsets; int n = r.count, h = n * 31 + r.size.GetHashCode(); F2* at = stackalloc F2[n]; float x = 0; for (int i = 0; i < n; i++) { at[i] = new F2(off == null ? x : x + off[i].x, off == null ? 0 : -off[i].y); x += r.advances[i]; h = unchecked(((h << 5) + h ^ r.glyphs[i]) * 16777619 ^ at[i].x.GetHashCode()); }
+                Said s; if (said.TryGetValue(h, out s)) { bool same = s.size == r.size && s.id.Length == n; for (int i = 0; same && i < n; i++) same = s.id[i] == r.glyphs[i] && s.at[i].x == at[i].x && s.at[i].y == at[i].y; if (same) return s.b; if (s.b != null) s.b.Dispose(); } else if (said.Count > 300) { foreach (var q in said.Values) if (q.b != null) q.b.Dispose(); said.Clear(); }
+                s = new Said { id = new ushort[n], at = new F2[n], size = r.size }; var f = At(r.size); RunBuf b; using (var q = new SKTextBlobBuilder()) { sk_textblob_builder_alloc_run_pos(q.Handle, f.Handle, n, IntPtr.Zero, out b); for (int i = 0; i < n; i++) { b.id[i] = s.id[i] = r.glyphs[i]; b.at[i] = s.at[i] = at[i]; } s.b = q.Build(); } GC.KeepAlive(f); said[h] = s; return s.b;
             }
             public float Wide(ushort g) { ushort* q = stackalloc ushort[1]; q[0] = g; return Unit.GetGlyphWidths((IntPtr)q, 2, SKTextEncoding.GlyphId, null)[0]; }
             // 글자를 놓는다. 글자 쌍의 간격은 HarfBuzz가 정하고, 글자 폭은 Skia가 아는 값을 쓴다(굵기를 고른 가변 글꼴도 맞게)
@@ -115,6 +123,11 @@ unsafe partial class Full {
         [StructLayout(LayoutKind.Sequential)] struct RunBuf { public ushort* id; public F2* at; public void* text, cluster; }
         [DllImport("libSkiaSharp", CallingConvention = CallingConvention.Cdecl)] static extern void sk_textblob_builder_alloc_run_pos(IntPtr b, IntPtr font, int n, IntPtr bounds, out RunBuf r);
 
+        public static bool Arc(IntPtr o, double[] v, IntPtr br, float w, IntPtr style) { var p = style == IntPtr.Zero ? null : Of<Pen>(style); if (p != null && (p.dash != null || p.cap == SKStrokeCap.Square) || v[4] - v[3] >= 2 * Math.PI) return false; var t = Of<Target>(o); float x = (float)v[0], y = (float)v[1], r = (float)v[2]; t.c.DrawArc(new SKRect(x - r, y - r, x + r, y + r), (float)(v[3] * 180 / Math.PI), (float)((v[4] - v[3]) * 180 / Math.PI), false, Of<Brush>(br).Line(t, w, style)); return true; }
+        public static IntPtr Sweep(double h, double start, double[] at, double[][] col, double[] al) {   // 끝까지 같은 색이면 그 앞에서 끊는다. 구간이 여덟을 넘지 않아야 Skia가 표 없이 셈한다
+            int n = at.Length; if (n > 2 && col[n - 1].SequenceEqual(col[n - 2]) && (al == null || al[n - 1] == al[n - 2])) n--; double end = at[n - 1]; var s = new Stops { c = new SKColorF[n], at = new float[n] }; for (int i = 0; i < n; i++) { s.c[i] = new SKColorF((float)(col[i][0] / 255), (float)(col[i][1] / 255), (float)(col[i][2] / 255), al == null ? 1 : (float)al[i]); s.at[i] = (float)(at[i] / end); }
+            return Marshal.Keep(new Brush { kind = 4, a = new F2(h, h), b = new F2(end * 360, 0), turn = start, st = s });
+        }
         static int Out(object o, out IntPtr r) { r = Marshal.Keep(o); return 0; }
         static string opened; static readonly Dictionary<string, SKTypeface> fonts = new Dictionary<string, SKTypeface>();
         static SKTypeface Open(string path, int no) { SKTypeface t; string k = path + "|" + no; if (!fonts.TryGetValue(k, out t)) fonts[k] = t = SKTypeface.FromFile(path, no); return t; }
@@ -126,13 +139,13 @@ unsafe partial class Full {
             V.Put<MkStyle>(11, (IntPtr o, ref Style s, float* d, int n, out IntPtr r) => { var p = new Pen { cap = (SKStrokeCap)(s.start == 1 ? 2 : s.start == 2 ? 1 : 0), join = s.join == 1 ? SKStrokeJoin.Bevel : s.join == 2 ? SKStrokeJoin.Round : SKStrokeJoin.Miter }; if (n > 0) { p.dash = new float[n]; for (int i = 0; i < n; i++) p.dash[i] = d[i]; } return Out(p, out r); });
             V.Put<MkCompat>(12, (IntPtr o, void* size, void* px, void* fmt, int opt, out IntPtr r) => { var w = Of<Target>(o); var t = new Target(); t.Size(w.w, w.h); return Out(t, out r); });
             V.Put<MkCompat2>(12, (IntPtr o, F2* size, void* px, void* fmt, int opt, out IntPtr r) => { var w = Of<Target>(o); var t = new Target(); if (size == null) t.Size(w.w, w.h); else t.Size((int)Math.Ceiling(size->x), (int)Math.Ceiling(size->y)); return Out(t, out r); });
-            V.Put<MkBmp>(4, (IntPtr o, long size, void* data, int pitch, ref BmpProps p, out IntPtr r) => { int w = (int)size, h = (int)(size >> 32); return Out(new Pic { im = SKImage.FromPixelCopy(Info(w, h), (IntPtr)data, pitch), w = w, h = h }, out r); });
-            V.Put<CopyMem>(10, (IntPtr o, void* area, void* px, int pitch) => { var b = Of<Pic>(o); b.im.Dispose(); b.im = SKImage.FromPixelCopy(Info(b.w, b.h), (IntPtr)px, pitch); return 0; });
+            V.Put<MkBmp>(4, (IntPtr o, long size, void* data, int pitch, ref BmpProps p, out IntPtr r) => { int w = (int)size, h = (int)(size >> 32); return Out(new Pic { im = Target.Up(SKImage.FromPixelCopy(Info(w, h), (IntPtr)data, pitch)), w = w, h = h }, out r); });   // 올리고 나면 메모리의 사본은 버린다
+            V.Put<CopyMem>(10, (IntPtr o, void* area, void* px, int pitch) => { var b = Of<Pic>(o); b.im.Dispose(); int* q = (int*)area; if (q == null) { b.x = b.y = 0; b.im = SKImage.FromPixelCopy(Info(b.w, b.h), (IntPtr)px, pitch); } else { b.x = q[0]; b.y = q[1]; b.im = SKImage.FromPixelCopy(Info(q[2] - q[0], q[3] - q[1]), (IntPtr)px, pitch); } return 0; });   // 바뀐 자리만 받으면 그 자리만 들고 있는다
             V.Put<MkSolid>(8, (IntPtr o, ref F4 c, void* p, out IntPtr r) => Out(new Brush { color = c }, out r));
             V.Put<MkStops>(9, (IntPtr o, Stop* s, int n, int gamma, int extend, out IntPtr r) => { var t = new Stops { c = new SKColorF[n], at = new float[n] }; for (int i = 0; i < n; i++) { t.c[i] = Col(s[i].c); t.at[i] = s[i].at; } return Out(t, out r); });
             V.Put<MkLinear>(10, (IntPtr o, ref Two p, void* b, IntPtr stops, out IntPtr r) => Out(new Brush { kind = 1, a = p.a, b = p.b, st = Of<Stops>(stops) }, out r));
             V.Put<MkRadial>(11, (IntPtr o, void* p, void* b, IntPtr stops, out IntPtr r) => { var f = (float*)p; return Out(new Brush { kind = 2, a = new F2(f[0], f[1]), b = new F2(f[2], f[3]), rx = f[4], ry = f[5], st = Of<Stops>(stops) }, out r); });
-            V.Put<MkBmpBrush>(7, (IntPtr o, IntPtr b, ref BrushProps p, void* q, out IntPtr r) => Out(new Brush { kind = 3, im = Of<Pic>(b).Now.Subset(Of<Pic>(b).Now.Info.Rect), ex = p.ex, ey = p.ey }, out r));
+            V.Put<MkBmpBrush>(7, (IntPtr o, IntPtr b, ref BrushProps p, void* q, out IntPtr r) => { var q_ = Of<Pic>(b); bool own = q_.of == null; if (own) Marshal.AddRef(b); return Out(new Brush { kind = 3, im = own ? q_.im : q_.Now.Subset(q_.Now.Info.Rect), hold = own ? b : IntPtr.Zero, ex = p.ex, ey = p.ey }, out r); });
             V.Put<MkOut>(10, (IntPtr o, out IntPtr r) => { var g = new Geo(); g.b.FillType = SKPathFillType.EvenOdd; return Out(g, out r); });
             V.Put<MkOut>(17, (IntPtr o, out IntPtr r) => { Marshal.AddRef(o); r = o; return 0; });
             V.Put<MkOut>(57, (IntPtr o, out IntPtr r) => { var t = Of<Target>(o); return Out(new Pic { of = t, w = t.w, h = t.h }, out r); });
@@ -181,11 +194,9 @@ unsafe partial class Full {
             V.Put<FGeo>(23, (o, geo, br, op) => { var t = Of<Target>(o); t.c.DrawPath(Of<Geo>(geo).p, Of<Brush>(br).Paint(t)); });
             var plain = new SKPaint { IsAntialias = true };
             V.Put<DBmp>(26, (IntPtr o, IntPtr b, ref F4 to, float a, int mode, F4* from) => {
-                var t = Of<Target>(o); var p = Of<Pic>(b); plain.ColorF = new SKColorF(0, 0, 0, a); plain.BlendMode = t.mix; var how = new SKSamplingOptions(mode == 0 ? SKFilterMode.Nearest : SKFilterMode.Linear); if (from == null) t.c.DrawImage(p.Now, Box(to), how, plain); else t.c.DrawImage(p.Now, Box(*from), Box(to), how, plain); });
+                var t = Of<Target>(o); var p = Of<Pic>(b); plain.ColorF = new SKColorF(0, 0, 0, a); plain.BlendMode = t.mix; var how = new SKSamplingOptions(mode == 0 ? SKFilterMode.Nearest : SKFilterMode.Linear); if (from == null) t.c.DrawImage(p.Now, Box(to), how, plain); else { var q = Box(*from); q.Offset(-p.x, -p.y); t.c.DrawImage(p.Now, q, Box(to), how, plain); } });
             V.Put<DGlyphs>(29, (IntPtr o, F2 at, ref Run r, IntPtr br, int measuring) => {
-                if (r.count == 0) return; var t = Of<Target>(o); var f = Of<Face_>(r.face).At(r.size); var off = (F2*)r.offsets; RunBuf b;
-                using (var q = new SKTextBlobBuilder()) { sk_textblob_builder_alloc_run_pos(q.Handle, f.Handle, r.count, IntPtr.Zero, out b); float x = 0; for (int i = 0; i < r.count; i++) { b.id[i] = r.glyphs[i]; b.at[i] = new F2(off == null ? x : x + off[i].x, off == null ? 0 : -off[i].y); x += r.advances[i]; } using (var blob = q.Build()) if (blob != null) t.c.DrawText(blob, at.x, at.y, Of<Brush>(br).Paint(t)); }
-                GC.KeepAlive(f); });
+                if (r.count == 0) return; var t = Of<Target>(o); var b = Of<Face_>(r.face).Say(ref r); if (b != null) t.c.DrawText(b, at.x, at.y, Of<Brush>(br).Paint(t)); });
 
             // 글꼴
             V.Put<GetColl>(3, (IntPtr o, out IntPtr r, int check) => Out(new object(), out r));

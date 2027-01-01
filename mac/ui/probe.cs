@@ -18,6 +18,7 @@ static unsafe partial class Mac {
     static string IdOf(IntPtr s) { return ObjC.Str(TISGetInputSourceProperty(s, ObjC.Const(ObjC.Load("Carbon"), "kTISPropertyInputSourceID"))); }
     public static string Source { get { IntPtr s = TISCopyCurrentKeyboardInputSource(); return s == IntPtr.Zero ? "" : IdOf(s); } }
     public static string Select(params string[] ids) { string said = ""; var all = ObjC.Each(TISCreateInputSourceList(IntPtr.Zero, 1)).ToArray(); foreach (string id in ids) { IntPtr s = all.FirstOrDefault(v => IdOf(v) == id); if (s == IntPtr.Zero) { said += id + " missing; "; continue; } int a = TISEnableInputSource(s), b = id == ids[ids.Length - 1] ? TISSelectInputSource(s) : 0; said += id + " " + a + "/" + b + "; "; } return said + "now " + Source; }
+    public static void Content(double w, double h) { ObjC.MP(window, "setContentSize:", new CGPoint(w, h)); } public static CGPoint Corner(double x, double y) { ObjC.MP(window, "setFrameOrigin:", new CGPoint(x, y)); var r = ObjC.R(view, "bounds"); return new CGPoint(r.w, r.h); }   // CGSize와 CGPoint는 모양이 같다
     public static void FakeMark(string s) { Marked_(view, ObjC.Sel("setMarkedText:selectedRange:replacementRange:"), ObjC.Str(s), new NSRange((ulong)s.Length, 0), new NSRange(long.MaxValue, 0)); }
     public static void FakeText(string s) { Insert_(view, ObjC.Sel("insertText:replacementRange:"), ObjC.Str(s), new NSRange(long.MaxValue, 0)); }
 }
@@ -36,7 +37,16 @@ partial class Full {
     }
     void Pull(CGPoint a, CGPoint b, Action half) { Mac.Mouse(5, a, 0, 0, 0); Mac.Mouse(1, a, 0, 1, 0); for (int i = 1; i <= 16; i++) { Mac.Mouse(6, new CGPoint(a.x + (b.x - a.x) * i / 16, a.y + (b.y - a.y) * i / 16), 0, 1, 0); if (i == 12 && half != null) half(); } Thread.Sleep(150); Mac.Mouse(2, b, 0, 1, 0); }
     void Snap(string name) { try { using (var p = Process.Start("/usr/sbin/screencapture", "-x \"" + Environment.GetEnvironmentVariable("TONEKO_SHOTS") + "/" + name + ".png\"")) p.WaitForExit(8000); } catch (Exception e) { Console.WriteLine("no picture: " + e.Message); } }
-    public void Probe_() { new Thread(() => { try { Probing(); } catch (Exception e) { bad++; Console.WriteLine("FAIL " + e); } Console.WriteLine(bad == 0 ? "ALL OK" : bad + " FAILED"); Press(12, UCMD); }) { IsBackground = true }.Start(); }   // 마지막의 ⌘Q로 꺼지는지는 try-input.sh가 본다
+    // soak.sh: 모든 테마와 창 크기를 차례로 바꾸고 처음 모습으로 돌아오기를 끝없이 되풀이한다. 돌아와 잠잠해질 때마다 CYCLE을 적는다
+    void Soaking() {
+        Is("songs opened and playing", Till(() => booted > 0 && songs.Count > 1 && D != null && !D.pending && !paused && Cur > 1, 60000)); var home = On(() => Mac.Corner(20, 60)); Console.WriteLine("may change " + THEMES.Count + " themes, window " + home.x + "x" + home.y);
+        for (int n = 1; ; n++) {
+            foreach (string t in THEMES.Keys.ToArray()) { On(() => { Theme(t); return 0; }); Thread.Sleep(3000); }
+            foreach (var k in new[] { 0.7, 0.95, 0.8, 0.6, 0.9 }) { On(() => { Mac.Content(home.x * k, home.y * (1.6 - k)); return 0; }); Thread.Sleep(2000); }
+            On(() => { Mac.Content(home.x, home.y); Theme("pink"); return 0; }); Thread.Sleep(11000); Console.WriteLine("CYCLE " + n + ": " + On(() => theme + " " + ClientSize.Width + "x" + ClientSize.Height + ", song " + songId + " at " + Cur.ToString("0") + ", cover " + (coverData != null) + (paused ? ", paused" : ""))); Thread.Sleep(5000);
+        }
+    }
+    public void Probe_() { if (Environment.GetEnvironmentVariable("TONEKO_SOAK") != null) { new Thread(() => { try { Soaking(); } catch (Exception e) { Console.WriteLine("FAIL " + e); } }) { IsBackground = true }.Start(); return; } new Thread(() => { try { Probing(); } catch (Exception e) { bad++; Console.WriteLine("FAIL " + e); } Console.WriteLine(bad == 0 ? "ALL OK" : bad + " FAILED"); Press(12, UCMD); }) { IsBackground = true }.Start(); }   // 마지막의 ⌘Q로 꺼지는지는 try-input.sh가 본다
 
     void Probing() {
         Is("songs opened and playing", Till(() => booted > 0 && songs.Count == 3 && D != null && !D.pending && !paused && Cur > 1, 25000)); Console.WriteLine("may post events: " + Mac.MayPost + ", keyboard: " + On(() => Mac.Source)); Is("the window has the keyboard", Till(() => ContainsFocus));

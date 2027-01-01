@@ -52,8 +52,8 @@ static unsafe partial class Mac {
 
     static Form form; static IntPtr app, window, view, layer, boss, space, device, queue; static CGPoint mouse; static string composing = ""; static bool headless; public static GRContext Gpu;
     public static double Scale { get { return headless ? 1 : big ? 3 : window != IntPtr.Zero ? ObjC.D(window, "backingScaleFactor") : screenScale; } } static double screenScale = 1;
-    static readonly string trying = Environment.GetEnvironmentVariable("TONEKO_TRY") ?? ""; static readonly bool big = trying.Contains("big"), hoard = trying.Contains("hoard"), tell = trying.Contains("tell"); static readonly int cache = Try("cache", 48), age = Try("age", 1000); static int Try(string k, int v) { foreach (var p in trying.Split(' ')) if (p.StartsWith(k + "=")) return int.Parse(p.Substring(k.Length + 1)); return v; }   // 메모리 시험용(try-memory.sh). big: 레티나처럼 크게 그린다, hoard: 메모리를 쌓아 두던 예전대로, tell: 쓰는 양을 적는다
-    public static void Off() { headless = true; } public static bool Direct { get { return !headless && Gpu != null; } } public static void Ready() { ObjC.M(app, "finishLaunching"); } public static void Tidy(uint ms) { if (Gpu != null) Gpu.PurgeUnlockedResources(ms, true); }
+    static readonly string trying = Environment.GetEnvironmentVariable("TONEKO_TRY") ?? ""; static readonly bool big = trying.Contains("big"), hoard = trying.Contains("hoard"), tell = trying.Contains("tell"); static readonly int cache = Try("cache", 48), age = Try("age", 500); static int Try(string k, int v) { foreach (var p in trying.Split(' ')) if (p.StartsWith(k + "=")) return int.Parse(p.Substring(k.Length + 1)); return v; }   // 메모리 시험용(try-memory.sh). big: 레티나처럼 크게 그린다, hoard: 메모리를 쌓아 두던 예전대로, tell: 쓰는 양을 적는다
+    public static void Off() { headless = true; } public static bool Direct { get { return !headless && Gpu != null; } } public static void Ready() { ObjC.M(app, "finishLaunching"); } public static void Tidy(uint ms) { if (Gpu != null) Gpu.PurgeUnusedResources(ms); }
 
     // ---------- 시작 ----------
     public static void Start(bool shot) {
@@ -104,8 +104,8 @@ static unsafe partial class Mac {
 #endif
     public static void Drained(Action f) { if (hoard) { f(); return; } IntPtr pool = ObjC.objc_autoreleasePoolPush(); try { f(); } finally { ObjC.objc_autoreleasePoolPop(pool); } }
     static double sparedAt, toldAt; static int shown;
-    static void Spare() {   // Skia는 쓴 그래픽 메모리를 다시 쓰려고 쌓아 둔다. 재생 중에는 계속 그리므로 1초마다, 1초 넘게 쓰지 않은 것을 돌려준다
-        double t = clock.Elapsed.TotalSeconds; shown++; if (!hoard && t - sparedAt >= age / 1000.0) { sparedAt = t; Gpu.PurgeUnlockedResources(age, false); }
+    static void Spare() {   // Skia는 쓴 그래픽 메모리를 다시 쓰려고 쌓아 둔다. 0.5초마다, 0.5초 넘게 쓰지 않은 것을 돌려준다. PurgeUnlockedResources의 첫 값은 시간이 아니라 바이트 수이니 쓰지 말 것
+        double t = clock.Elapsed.TotalSeconds; shown++; if (!hoard && t - sparedAt >= age / 1000.0) { sparedAt = t; Gpu.PurgeUnusedResources(age); }
         if (tell && t - toldAt >= 5) { toldAt = t; int n; long all; Gpu.GetResourceCacheUsage(out n, out all); Console.WriteLine("{0:0} s: {8} frames, Skia holds {1} MB in {2}, .NET heap {3} MB (committed {4}), collections {5}/{6}/{7}", t, all >> 20, n, GC.GetTotalMemory(false) >> 20, Held(), GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), shown); shown = 0; }
     }
     public static void End(SKSurface s) { if (headless && Gpu == null) return;
