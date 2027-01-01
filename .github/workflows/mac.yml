@@ -15,6 +15,14 @@ on:
         description: Also measure memory without the fix, to compare
         type: boolean
         default: false
+      profile:
+        description: Only measure where the CPU time goes, no other tests
+        type: boolean
+        default: false
+      soak:
+        description: Only watch the memory for this many minutes while themes and window sizes change (0 is off)
+        type: number
+        default: 0
 permissions:
   contents: read
 jobs:
@@ -39,7 +47,7 @@ jobs:
   app:
     needs: build
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: ${{ inputs.soak > 0 && 95 || 25 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -50,17 +58,26 @@ jobs:
           path: mac/out
           merge-multiple: true
       - run: bash mac/app.sh
+        env:
+          SYMBOLS: ${{ inputs.profile && '1' || '' }}
+      - run: bash mac/soak.sh ${{ inputs.soak }}
+        if: inputs.soak > 0
+        timeout-minutes: 80
+      - run: bash mac/try-cpu.sh
+        if: inputs.profile
+        timeout-minutes: 5
       - run: bash mac/try-app.sh
+        if: '!inputs.profile && !(inputs.soak > 0)'
       - run: bash mac/try-memory.sh
-        if: always()
+        if: always() && !inputs.profile && !(inputs.soak > 0)
         timeout-minutes: 12
         env:
           COMPARE: ${{ inputs.compare && '1' || '' }}
       - run: bash mac/try-input.sh
-        if: always()
+        if: always() && !inputs.profile && !(inputs.soak > 0)
         timeout-minutes: 8
       - run: bash mac/try-rack.sh
-        if: always()
+        if: always() && !inputs.profile && !(inputs.soak > 0)
         timeout-minutes: 5
       - uses: actions/upload-artifact@v4
         if: always()
@@ -71,6 +88,8 @@ jobs:
             mac/out/input
             mac/out/rack
             mac/out/memory
+            mac/out/cpu
+            mac/out/soak
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: always()
