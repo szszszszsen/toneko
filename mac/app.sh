@@ -10,7 +10,7 @@ rm -rf "$app" out/ui; mkdir -p "$bin" "$res/files" "$rack/Contents/MacOS"
 # 화면: CPU마다 만들어 하나로 합친다. 애플 실리콘 맥에서 인텔용도 만들 수 있다
 for a in "${archs[@]}"; do
   rid=osx-arm64; if [ "$a" = x86_64 ]; then rid=osx-x64; fi
-  dotnet publish app/Toneko.csproj -c Release -r "$rid" -o "out/ui/$a" --nologo -v quiet
+  dotnet publish app/Toneko.csproj -c Release -r "$rid" -o "out/ui/$a" --nologo -v quiet ${SYMBOLS:+-p:StripSymbols=false}   # SYMBOLS: 어디에 시간을 쓰는지 잴 때 이름이 보이게
 done
 join() { local to="$1"; shift; if [ $# -gt 1 ]; then lipo -create "$@" -output "$to"; else cp "$1" "$to"; fi; }
 join "$bin/Toneko" $(for a in "${archs[@]}"; do echo "out/ui/$a/Toneko"; done)
