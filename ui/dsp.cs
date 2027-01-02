@@ -19,7 +19,7 @@ unsafe partial class Full {
     void PickShape(string s) { int i = Array.IndexOf(SHAPES, s); if (i < 0) return; set["eqGains"] = SHAPEOF[i].Select(v => (object)v).ToList(); set["eqPre"] = -Math.Max(0, SHAPEOF[i].Max()); SaveSoon(); }
     void SetBand(int i, double v) { v = Clamp(Math.Floor(v * 2 + 0.5) / 2, -12, 12); if (Band(i) == v) return; if (i < 0) set["eqPre"] = v; else { var g = Gains; g[i] = v; set["eqGains"] = g.Select(q => (object)q).ToList(); } SaveSoon(); }
     void BandKey(int i, int step) { double v = Band(i) * 2; SetBand(i, (step > 0 ? Math.Floor(v + 1e-6) + 1 : Math.Ceiling(v - 1e-6) - 1) / 2); }
-    void ResetDsp() { set["eq"] = false; set["peak"] = "off"; set["truePeak"] = true; set["clipHard"] = 0.0; set["crossfeed"] = "off"; set["width"] = 100.0; set.Remove("eqGains"); set.Remove("eqPre"); set["rackOn"] = false; }   // 랙에 넣어 둔 플러그인과 폴더는 그대로 둔다
+    void ResetDsp() { set["eq"] = false; set["peak"] = "off"; set["truePeak"] = true; set["clipHard"] = 0.0; set["crossfeed"] = "off"; set["width"] = 100.0; set.Remove("eqGains"); set.Remove("eqPre"); }
 
     string curveOf; double[] curve; const int DOTS = 106;
     static double HzAt(double band) { int i = (int)Math.Max(0, Math.Min(5, Math.Floor(band))); return Eq.HZ[i] * Math.Pow(Eq.HZ[i + 1] / Eq.HZ[i], band - i); }   // 손잡이 간격에 맞춘 주파수
@@ -42,7 +42,7 @@ unsafe partial class Full {
         alpha = was; Rect(l, top + HIGH - 1, w, 1, Ink("faint")); return HIGH;
     }
     double DspRows(double y, double l, double w, bool draw) {
-        double from = y; y += EqBox(y, l, w, draw); y += ThreeRow(y, l, w, draw, "crossfeed", "Crossfeed", FEEDS, FEEDNAME, FEEDNOTE, true); y += WideRow(y, l, w, draw); y += RackRows(y, l, w, draw); y += ThreeRow(y, l, w, draw, "peak", "Peak control", PEAKS, PEAKNAME, PEAKNOTE, true); string peak = set.S("peak"); if (peak == "limiter") y += TrueRow(y, l, w, draw); else if (peak == "clipper") y += HardRow(y, l, w, draw); if (peak == "limiter" || peak == "clipper") y += LessRow(y, l, w, draw, peak); return y + FolderRows(y, l, w, draw) - from;
+        double from = y; y += EqBox(y, l, w, draw); y += ThreeRow(y, l, w, draw, "crossfeed", "Crossfeed", FEEDS, FEEDNAME, FEEDNOTE, true); y += WideRow(y, l, w, draw); y += ThreeRow(y, l, w, draw, "peak", "Peak control", PEAKS, PEAKNAME, PEAKNOTE, true); string peak = set.S("peak"); if (peak == "limiter") y += TrueRow(y, l, w, draw); else if (peak == "clipper") y += HardRow(y, l, w, draw); if (peak == "limiter" || peak == "clipper") y += LessRow(y, l, w, draw, peak); return y - from;
     }
     double TrueRow(double y, double l, double w, bool draw) {   // 리미터를 골랐을 때: true peak까지 막을지
         double h = 19.5 + 34.5; if (!draw) return h + 23; double t = y + 11, cx = l + w - 21, cy = Math.Floor(t + (h - 18) / 2 + 0.5); bool on = set.B("truePeak", true); RowText("True peak limiting", "The limiter also catches peaks that rise between samples.", l, t, w);

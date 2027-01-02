@@ -1,6 +1,6 @@
 // 켜기와 끄기, 한 번만 실행하기, 미디어 키, 1.3까지 쓰던 기억 옮겨 오기
 using System; using System.Linq; using System.Net; using System.Threading; using System.Threading.Tasks; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.Drawing.Imaging; using System.Globalization; using System.IO; using System.Reflection; using System.Runtime.InteropServices; using System.Text; using System.Windows.Forms;
-[assembly: AssemblyTitle("Toneko")] [assembly: AssemblyProduct("Toneko")] [assembly: AssemblyCompany("senjou")] [assembly: AssemblyVersion("1.9.5.0")] [assembly: AssemblyFileVersion("1.9.5.0")]
+[assembly: AssemblyTitle("Toneko")] [assembly: AssemblyProduct("Toneko")] [assembly: AssemblyCompany("senjou")] [assembly: AssemblyVersion("2.0.0.0")] [assembly: AssemblyFileVersion("2.0.0.0")]
 #if !MAC
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.7.2")]
 #endif
@@ -20,7 +20,7 @@ partial class Full {
         int port = enginePort; url = "http://127.0.0.1:" + port;
         try { host = await engine; } catch (Exception e) { Toast("Couldn't start the sound engine: " + e.Message, 1e9); EndSplash(); return; }
         bool up = false; for (int i = 0; i < 1300 && !up && !host.HasExited && !closing; i++) { up = await Task.Run(() => System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(l => l.Port == port)); if (!up) await Task.Delay(15); } if (closing) return; if (!up) { Toast("Couldn't start the sound engine. See log.txt.", 1e9); EndSplash(); return; }
-        try { set = await Ask("/api/settings"); set.Remove("status"); } catch (Exception) { set = new J(); } Read(); SetVolume(volume); if (set.S("device") != "" && set.S("device").IndexOf(':') < 0) Setting("device", ""); await Refresh(false); Remember("view", view); EndSplash(); Forget(Watch()); Forget(Poll()); Forget(News());
+        try { set = await Ask("/api/settings"); set.Remove("status"); } catch (Exception) { set = new J(); } Read(); SetVolume(volume); if (set.S("device") != "" && set.S("device").IndexOf(':') < 0) Setting("device", ""); await Refresh(false); Remember("view", view); EndSplash(); Forget(Watch()); Forget(Poll()); Forget(KeepLooking()); Forget(News());
         string last = Recall("song"); double at = 0; if (last == Recall("posId")) double.TryParse(Recall("pos"), NumberStyles.Float, inv, out at); if (set.B("restore") && last != null && lib.ContainsKey(last) && loading == null) Forget(Load(last, false, 1, at)); booted = Ms(); Keys_(); if (given.Count > 0) { var g = given.ToArray(); given.Clear(); Forget(Given(g)); }
         while (!closing) { await Task.Delay(5000); if (host.HasExited && !closing) { Toast("The sound engine stopped. Please restart Toneko. See log.txt.", 1e9); return; } if (!paused) KeepPos(); }
     }
@@ -115,7 +115,7 @@ partial class Full {
     bool tagged; void State_(string s) {
         set["keys"] = new J(); set["theme"] = theme; booted = 1; lastKey = true; Action<string, bool> tip = (id, low) => { tipId = id; tipOn = 0; };
         switch (s) {
-            case "menu": OpenHead(2); menus[0].on = 0; OpenSub(0); menus[1].on = 0; OpenSub(1); break; case "edit": OpenHead(1); break; case "view": OpenPrefs("view"); break; case "keys": OpenPrefs("keys"); break; case "play": OpenPrefs("play"); break; case "anal": OpenPrefs("analysis"); break;
+            case "menu": OpenHead(2); menus[0].on = 0; OpenSub(0); menus[1].on = 0; OpenSub(1); break; case "edit": OpenHead(1); break; case "view": OpenPrefs("view"); break; case "keys": OpenPrefs("keys"); break; case "play": OpenPrefs("play"); break; case "anal": OpenPrefs("analysis"); break; case "dsp": OpenPrefs("dsp"); break; case "plug": OpenPrefs("plug"); break; case "rack": case "both": case "pick": set["rack"] = new List<object> { Obj("key", 1.0, "kind", "VST3", "name", "Room Reverb", "vendor", "Maker", "on", true), Obj("key", 2.0, "kind", "VST", "name", "Tape Warmth", "vendor", "Maker", "on", false) }; set["rackOn"] = true; if (s == "both") OpenPrefs("plug"); OpenRack(); if (s == "pick") OpenPick(2); break; case "bad": absent.Add(songs[RowAt(LY + 2 * ROW)].id); broken[songs[RowAt(LY + 4 * ROW)].id] = ""; break; case "set": OpenHead(4); break;
             case "ask": Forget(AskBox("New playlist", "", "Playlist")); break; case "del": Forget(AskBox("Delete playlist", "Delete \"" + lists[0].name + "\" (" + Tracks(lists[0].ids.Count) + ")? This can't be undone.\nYour music files will not be deleted.", null)); break; case "about": About(); break; case "tip": tip("beatReset", true); break; case "tip2": tip("orderShuffle", false); break;
             case "find": OpenSearch(); seek.Put("feat"); break; case "findoff": OpenSearch(); seek.Put("feat"); BlurSearch(); break; case "drag": tagged = true; break; case "splash": splash = true; break; case "news": offer = "1.9.1"; break; case "drop": dropping = true; break;
         }

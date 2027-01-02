@@ -44,7 +44,7 @@ partial class Full {
     class Song { public string id = "", title = "", artist = "", album = "", albumArtist = "", track = "", disc = "", path = "", codec = "", profile = "", ext = "", rate = "", ch = ""; public double dur, kbps, bpm; public int key = -1; public bool lossless; public string Key { get { return key < 0 ? "—" : key < 12 ? KEYS[key] : RELMIN[key - 12] + "m"; } } public string Bpm { get { return bpm > 0 ? Math.Round(bpm).ToString(inv) : "—"; } } }
     class Track { public bool pending = true, isFix; public double dur, bpm, integ = double.NaN; public float[] beats = { 0, 1 }, m = { }, s = { }, kicks = { }; public byte[] wave = { }, lr = { }, lows = { }, highs = { }, dots = { }; public string key = "—", scale = "—", fix = ""; }
     class PlayList { public string id, name; public List<string> ids = new List<string>(); }
-    class Job { public double pct; public bool bg, error; }
+    class Job { public double pct; public bool bg, error, lost; }   // lost: 파일이 없어서 난 오류
     class Undo { public string list, list2; public List<string> ids, ids2; }
 
     static readonly Stopwatch clock = Stopwatch.StartNew(); static double Ms() { return clock.Elapsed.TotalMilliseconds; }
@@ -97,7 +97,7 @@ partial class Full {
     void OnPause() { SyncTitle(); Wake(); settle = Ms() + 4000; }   // 미터가 내려앉을 때까지 움직이는 층만 그린다
     void Take(J st) {
         int k = (int)st.N("key"); bool moved = k != key, wasPaused = paused, wasEnded = ended; string wasError = aError; seq = (int)st.N("seq"); key = k; aId = st.S("id"); aError = st.S("error"); if (st.S("note") != "" && st.S("note") != aNote) Toast(st.S("note"), 8000); if (aNote != st.S("note") || staysAt != st.N("held")) Wake(); aNote = st.S("note"); staysAt = st.N("held"); if (k == 0) return; if (moved) HandOver();
-        bool live_ = st.B("live"); double pos = st.N("pos"), off = pos - Cur; if (live_ && loading == null && aId == songId) dead.Clear(); SetPos(moved || !live_ || !alive || paused || Math.Abs(off) > 0.05 ? pos : Cur + off * 0.2);
+        bool live_ = st.B("live"); double pos = st.N("pos"), off = pos - Cur; if (live_ && loading == null && aId == songId) dead.Clear(); if (live_ && broken.Count > 0) { Job o; if (!(jobs.TryGetValue(aId, out o) && o.error) && broken.Remove(aId)) dirty = true; } SetPos(moved || !live_ || !alive || paused || Math.Abs(off) > 0.05 ? pos : Cur + off * 0.2);
         paused = !st.B("playing"); alive = live_; ended = st.B("ended"); if (moved && st.B("auto")) Went(aId); if (wasPaused != paused) { if (paused) OnPause(); else OnPlay(); }
         if (ended && !wasEnded) { Hear(); SyncTitle(); Wake(); Next(true); } if (aError != "" && (aError != wasError || moved)) Broke(aError, aId, st.B("unreadable")); Hear(); Plan(); ShowKeys();
     }
@@ -156,7 +156,8 @@ partial class Full {
     double marks;   // 받아 둔 키와 BPM의 번호
     async Task<bool> Refresh(bool wait) {
         J j = null; try { j = await Ask("/api/state?rev=" + rev + "&marks=" + marks + (wait ? "&tick=" + tick : "")); } catch (Exception) { } if (closing) return false; if (j == null) { Toast(LOST, 1e9); return false; } if (message == LOST) { toastAt = 0; if (songId != null && D != null && D.pending) { if (coverData == null) coverOf = null; Forget(Show_(songId, 1)); } } if (j.N("tick") < tick) return true; if (j.N("tick") != tick) Wake();
-        tick = j.N("tick"); jobs = j.O("jobs").ToDictionary(p => p.Key, p => { var v = (J)p.Value; return new Job { pct = v.N("pct"), bg = v.B("bg"), error = v.S("error") != "" }; });
+        tick = j.N("tick"); var old = jobs; jobs = j.O("jobs").ToDictionary(p => p.Key, p => { var v = (J)p.Value; return new Job { pct = v.N("pct"), bg = v.B("bg"), error = v.S("error") != "", lost = v.S("error").StartsWith("Original file not found") }; });
+        foreach (var p in jobs) { Job o; if (p.Value.error && !p.Value.lost && !(old.TryGetValue(p.Key, out o) && o.error)) Spoiled(p.Key); } foreach (var p in old) { Job o; if (p.Value.error && !p.Value.lost && !(jobs.TryGetValue(p.Key, out o) && o.error)) broken.Remove(p.Key); }
         if (j.L("songs") != null) {
             lib = j.L("songs").Select(s => ToSong((J)s)).ToDictionary(s => s.id); lists = j.L("lists").Select(l => new PlayList { id = ((J)l).S("id"), name = ((J)l).S("name"), ids = ((J)l).L("ids").Cast<string>().ToList() }).ToList(); rev = j.N("rev");
             view = ListOf(view).id; if (ListOf(playing).id != playing) { playing = ListOf(playing).id; seat = 0; } queue.RemoveAll(i => !lib.ContainsKey(i)); history.RemoveAll(i => !lib.ContainsKey(i)); planned = null; ApplyView();
@@ -207,9 +208,25 @@ partial class Full {
     }
     // 틀 수 없는 곡. 파일이 없거나 깨졌으면 가던 쪽의 다음 곡으로 넘어간다. 목록을 다 돌아도 틀 곡이 없으면 멈춘다
     bool Broke(string why, string id, bool file) {
-        Toast("Can't play: " + why, 8000); if (!file || !wanted || home == null) return wanted = false; if (stopAfter && id == songId) { stopAfter = false; return wanted = false; } dead.Add(id);
+        Toast("Can't play: " + why, 8000); if (file) Spoiled(id); if (!file || !wanted || home == null) return wanted = false; if (stopAfter && id == songId) { stopAfter = false; return wanted = false; } dead.Add(id);
         if (!back_ && queue.Count > 0) { string k = queue[0]; queue.RemoveAt(0); Forget(Load(k, true, 2, 0, true)); } else Forget(Hop(id)); return true;
     }
+    // 목록에서 파일이 없는 곡(MISSING)과 깨진 곡(ERROR). 보이는 줄만 몇 초에 한 번, 화면이 멈추지 않게 뒤에서 본다. 파일이 돌아오거나 바뀌면 표시도 사라진다
+    readonly HashSet<string> absent = new HashSet<string>(); readonly Dictionary<string, string> broken = new Dictionary<string, string>();   // broken: 깨진 것을 안 때의 파일 크기와 고친 때
+    bool looking; int seenFrom, seenTo; List<Song> seenIn;
+    async void Spoiled(string id) { Song s; if (home == null || !lib.TryGetValue(id, out s)) return; string t = await Task.Run(() => Stamp(s.path)); if (t == "") Forget(Look()); else { broken[id] = t; Wake(); } }   // 파일이 아예 없으면 깨진 것이 아니다
+    static string Stamp(string path) { try { var f = new FileInfo(path); return f.Exists ? f.Length + "|" + f.LastWriteTimeUtc.Ticks : ""; } catch (Exception) { return ""; } }
+    async Task Look() {
+        if (looking || home == null) return; looking = true;
+        try {
+            while (!closing && seenIn != null) {
+                int a = seenFrom, b = seenTo; var all = seenIn; var see = all.Skip(a).Take(b - a).ToList(); string lib_ = home + "/library/"; var got = await Task.Run(() => see.Select(s => { string t = Stamp(s.path); return t == "" && File.Exists(lib_ + s.id + "/audio.wav") ? "kept" : t; }).ToList());
+                for (int i = 0; i < see.Count; i++) { string id = see[i].id, was; if (got[i] == "" ? absent.Add(id) : absent.Remove(id)) Wake(); if (got[i] != "" && broken.TryGetValue(id, out was) && was != got[i]) { broken.Remove(id); Wake(); } }
+                if (seenFrom == a && seenTo == b && seenIn == all) return;
+            }
+        } finally { looking = false; }
+    }
+    async Task KeepLooking() { while (!closing) { await Task.Delay(5000); if (WindowState != FormWindowState.Minimized) await Look(); } }
     async Task Hop(string from) {   // 파일이 있는 가장 가까운 곡으로. 목록이 길고 파일이 모두 없어도 화면이 멈추지 않게 뒤에서 찾는다
         int turn = ++loadTurn; loading = from; var s = PlaySongs(); bool any = mode == "random" || mode == "shuffle"; var way = new List<Song>(); int back = 0, at = Beside(s, from, 1);
         if (back_) { int b = Beside(s, from, -1); if (any && history.Count > 0) way.AddRange(Known(Enumerable.Reverse(history))); else for (int i = 0, z = mode == "repeat" ? s.Count : b + 1; i < z; i++) way.Add(s[((b - i) % s.Count + s.Count) % s.Count]); back = way.Count; }
@@ -358,7 +375,7 @@ partial class Full {
     static readonly HashSet<string> REPEAT = new HashSet<string> { "back", "forward", "back10", "forward10", "back60", "forward60", "volUp", "volDown", "undo", "redo" };
     void Actions() {
         A("open", "Open (replace list and play)", "Ctrl+O", () => Open("replace")); A("addFiles", "Add files", "", () => Open("files")); A("addFolder", "Add folder", "", () => Open("folder")); A("newList", "New playlist", "Ctrl+N", () => Forget(NewList(new List<string>()))); A("removeList", "Remove playlist", "Ctrl+W", () => Forget(DeleteList())); A("nextList", "Next playlist", "Ctrl+Tab", () => TurnList(1)); A("prevList", "Previous playlist", "Ctrl+Shift+Tab", () => TurnList(-1));
-        A("loadList", "Load playlist", "", () => Open("playlist")); A("saveList", "Save playlist", "Ctrl+S", ExportList); A("prefs", "Settings", "Ctrl+P", () => OpenPrefs(null)); A("undo", "Undo", "Ctrl+Z", () => Forget(Travel(undo, redo, "Undone"))); A("redo", "Redo", "Ctrl+Shift+Z", () => Forget(Travel(redo, undo, "Redone"))); A("cut", "Cut", "Ctrl+X", () => CopyTracks(true)); A("copy", "Copy", "Ctrl+C", () => CopyTracks(false)); A("paste", "Paste", "Ctrl+V", () => Forget(PasteTracks()));
+        A("loadList", "Load playlist", "", () => Open("playlist")); A("saveList", "Save playlist", "Ctrl+S", ExportList); A("prefs", "Settings", "Ctrl+P", () => OpenPrefs(null)); A("rack", "Effect rack", "Ctrl+E", OpenRack); A("undo", "Undo", "Ctrl+Z", () => Forget(Travel(undo, redo, "Undone"))); A("redo", "Redo", "Ctrl+Shift+Z", () => Forget(Travel(redo, undo, "Redone"))); A("cut", "Cut", "Ctrl+X", () => CopyTracks(true)); A("copy", "Copy", "Ctrl+C", () => CopyTracks(false)); A("paste", "Paste", "Ctrl+V", () => Forget(PasteTracks()));
         A("selectAll", "Select all", "Ctrl+A", () => { sel = new HashSet<string>(songs.Select(s => s.id)); }); A("search", "Search", "Ctrl+F", OpenSearch); A("remove", "Remove selected", "Delete", () => Forget(RemoveSongs(new HashSet<string>(sel)))); A("play", "Play selected", "Enter", () => { if (cursor != null) PlayRow(cursor); }); A("queue", "Add to queue", "", ToQueue);
         A("toggle", "Play / Pause", "Space", Toggle); A("stop", "Stop", "Z", Stop); A("pause", "Pause", "X", () => { if (D != null && (!paused || Cur > 0)) Toggle(); }); A("restart", "Play", "C", () => { if (D != null && !paused) SeekTo(0); else Toggle(); }); A("prev", "Previous", "Shift+V", Prev); A("next", "Next", "V", () => Next(false));
         A("back", "Back 5 s", "ArrowLeft", () => Seek(Cur - 5)); A("forward", "Forward 5 s", "ArrowRight", () => Seek(Cur + 5)); A("back10", "Back 10 s", "Num4", () => Seek(Cur - 10)); A("forward10", "Forward 10 s", "Num6", () => Seek(Cur + 10)); A("back60", "Back 1 min", "Ctrl+Num4", () => Seek(Cur - 60)); A("forward60", "Forward 1 min", "Ctrl+Num6", () => Seek(Cur + 60)); A("volUp", "Volume up", "+", () => SetVolume(volume + 5)); A("volDown", "Volume down", "-", () => SetVolume(volume - 5));
@@ -386,8 +403,8 @@ partial class Full {
         if (cutting >= 0 && c == "Escape") { dragging = null; EndCut(false); return true; } if (sizing >= 0 && c == "Escape") { dragging = null; EndSizing(false); return true; } if (moving != null && moving.on || boxing != null && boxing.on) { if (c == "Escape") { if (boxing != null) sel = new HashSet<string>(boxing.keep); EndDrag(); } return true; } if (c == "Alt+F4") return base.ProcessCmdKey(ref m, k);
         if (waiting == null && menus.Count > 0) return MenuKey(c); if (dlg != null) { if (again && c != "Tab" && c != "Shift+Tab" && Typing == null && !c.Contains("Arrow")) return true; return DlgKey(c, k); }
         if (seekOn) { if (SeekKey(c, k)) return true; if (!c.StartsWith("Ctrl+")) return BarKey(c); } else if (barOn >= 0 && BarKey(c)) return true; double page = Math.Floor(LH / ROW);
-        string id = ACT.Keys.FirstOrDefault(a => KeyOf(a) == c) ?? (c == "Ctrl+Y" ? "redo" : c == "Ctrl+F4" ? "removeList" : null); if (id != null) { if (again && !REPEAT.Contains(id)) return true; if (press.ContainsKey(id)) press[id] = 1; ACT[id].fn(); return true; }
-        switch (c.Replace("Shift+", "")) { case "ArrowUp": MoveCursor(-1, shift); return true; case "ArrowDown": MoveCursor(1, shift); return true; case "PageUp": MoveCursor(-page, shift); return true; case "PageDown": MoveCursor(page, shift); return true; case "Home": MoveCursor(-1e9, shift); return true; case "End": MoveCursor(1e9, shift); return true; case "Escape": if (filter != "") CloseSearch(); else sel.Clear(); return true; } if (BarKey(c)) return true; return base.ProcessCmdKey(ref m, k);
+        string id = ACT.Keys.Where(a => KeyOf(a) == c).OrderBy(a => ACT[a].key == c ? 1 : 0).FirstOrDefault() ?? (c == "Ctrl+Y" ? "redo" : c == "Ctrl+F4" ? "removeList" : null); if (id != null) { if (again && !REPEAT.Contains(id)) return true; if (press.ContainsKey(id)) press[id] = 1; ACT[id].fn(); return true; }
+        switch (c.Replace("Shift+", "")) { case "ArrowUp": MoveCursor(-1, shift); return true; case "ArrowDown": MoveCursor(1, shift); return true; case "PageUp": MoveCursor(-page, shift); return true; case "PageDown": MoveCursor(page, shift); return true; case "Home": MoveCursor(-1e9, shift); return true; case "End": MoveCursor(1e9, shift); return true; case "Escape": if (filter != "") CloseSearch(); else if (sel.Count > 0 || floats.Count == 0) sel.Clear(); else { FocusOn(floats[floats.Count - 1]); CloseDlg(null); } return true; } if (BarKey(c)) return true; return base.ProcessCmdKey(ref m, k);
     }
 
     // ---------- 메뉴 ----------
@@ -405,7 +422,7 @@ partial class Full {
             case "Edit": return new List<MI> { M("undo", undo.Count == 0), M("redo", redo.Count == 0), SEP, M("cut", sel.Count == 0), M("copy", sel.Count == 0), M("paste", copied.Count == 0), M("remove", sel.Count == 0), M("Clear", () => Forget(RemoveSongs(new HashSet<string>(Full_().Select(s => s.id)))), none), M("selectAll", none), M("Sort", null, none, false, SortItems), M("search"), SEP, M("Remove duplicates", RemoveDuplicates, none), M("Remove dead items", () => Forget(RemoveDead()), none) };
             case "View": return new List<MI> { M("Theme", null, false, false, () => new[] { "Basic", "Special" }.Select((n, i) => M(n, null, false, i == 0 == (K == 0), () => THEMES.Where(p => (p.Value.Split('|')[1] == "") == (i == 0)).Select(p => M(p.Value.Split('|')[0], () => Setting("theme", p.Key), false, p.Key == theme)).ToList())).ToList()), SEP, M("Reset section sizes", ResetCuts, !Cut_), SEP, M("fullscreen"), M("onTop", false, set.B("onTop")) };
             case "Playback": return new List<MI> { M("toggle"), M("stop", D == null), M("prev"), M("next"), SEP, M("Order", null, false, false, () => MODES.Select((m, i) => M(MODEN[i], () => SetMode(m), false, m == mode)).ToList()), M("stopAfter", false, stopAfter), M("Cursor follows playback", () => Setting("follow", !follow), false, follow), SEP, M("Beat correction", null, false, D != null && D.isFix, BeatItems), SEP, M("queue", sel.Count == 0), M("Clear queue (" + queue.Count + ")", () => { queue.Clear(); planned = null; }, queue.Count == 0) };
-            case "Settings": return TABS.Select(t => M(t[1], () => OpenPrefs(t[0]))).ToList();
+            case "Settings": var tabs = TABS.Select(t => M(t[1], () => OpenPrefs(t[0]))).ToList(); tabs.Add(SEP); tabs.Add(M("rack")); return tabs;
             default: var help = new List<MI> { M("Controls and shortcuts", () => OpenPrefs("keys")), M("About", About) }; if (Newer != null) { help.Insert(0, M("Download " + Newer, () => Answer(true))); help.Insert(1, SEP); } return help;
         }
     }
