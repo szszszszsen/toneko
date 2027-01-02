@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 version="$(sed -n 's/.*AssemblyVersion("\([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p' ../ui/start.cs | head -1)"; app="out/Toneko.app"; bin="$app/Contents/MacOS"; res="$app/Contents/Resources"; rack="$app/Contents/Helpers/Toneko Rack.app"
 archs=(); for a in arm64 x86_64; do if [ -f "out/$a/toneko-engine" ]; then archs+=("$a"); fi; done
 [ ${#archs[@]} -gt 0 ] || { echo "Run build.sh first."; exit 1; }
+if grep -n 'InteropServices\.Marshal\.' ../ui/*.cs; then echo "Write Marshal alone: the Mac version uses its own (ui/skia.cs), and the system one crashes here."; exit 1; fi
 rm -rf "$app" out/ui; mkdir -p "$bin" "$res/files" "$rack/Contents/MacOS"
 
 # 화면: CPU마다 만들어 하나로 합친다. 애플 실리콘 맥에서 인텔용도 만들 수 있다
