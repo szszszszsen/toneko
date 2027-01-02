@@ -63,11 +63,35 @@ partial class Full {
         Korean();
         Press(35, UCMD); Is("Cmd+P opens preferences", Till(() => dlg != null)); Thread.Sleep(400); Snap("preferences"); Press(53); Is("Esc closes them", Till(() => dlg == null));
         first = On(() => songs[0].id); Pull(at(0), Spot(x, top + 2.9 * row), null); Is("dragging a row reorders", Till(() => songs.Count == 3 && songs[0].id != first)); Thread.Sleep(500); Press(6, UCMD); Is("Cmd+Z undoes", Till(() => songs[0].id == first));
+        Floating(); Seeking(); Looks();
         // 창
         var size = On(() => ClientSize); long f0 = 0, f1 = 0; var c = On(() => Mac.Global(size.Width, size.Height)); c.x -= 1; c.y -= 1; Pull(c, new CGPoint(c.x - 120, c.y - 60), () => { f0 = On(() => (long)frames); Thread.Sleep(300); f1 = On(() => (long)frames); }); Is("the window resizes (" + size.Width + "x" + size.Height + " to " + On(() => ClientSize.Width + "x" + ClientSize.Height) + ")", Till(() => ClientSize.Width < size.Width - 60 && ClientSize.Height < size.Height - 30)); Is("it keeps drawing while resizing (" + (f1 - f0) + " pictures in 0.3 s)", f1 > f0 + 3); Snap("resized");
         Press(46, UCMD); Is("Cmd+M minimizes", Till(() => WindowState == FormWindowState.Minimized, 4000)); On(() => { Mac.Restore(); return 0; }); Is("and it comes back", Till(() => WindowState != FormWindowState.Minimized && ContainsFocus, 4000)); Is("still playing", On(() => !paused));
+        Missing();
     }
 
+    CGPoint At(double x, double y) { return On(() => Mac.Global(x * dp, y * dp)); }   // 창 안의 자리(ux, uy와 같은 눈금)
+    Dlg Win(string kind) { return On(() => floats.Find(d => d.kind == kind)); }
+    void Floating() {   // 떠 있는 Settings와 이펙트 랙: 함께 열기, 제목 줄로 끌기, 뒤의 목록 누르기, 자리 기억
+        On(() => { sel.Clear(); return 0; }); Press(35, UCMD); Is("Cmd+P opens Settings", Till(() => Win("prefs") != null)); Press(14, UCMD); Is("Cmd+E opens the rack next to it", Till(() => floats.Count == 2 && dlg != null && dlg.kind == "rack" && !Asking)); Thread.Sleep(300); Snap("both");
+        var r = Win("rack"); var p = Win("prefs"); double ax = On(() => r.x), ay = On(() => r.y); Pull(At(ax + r.w - 70, ay + 20), At(ax + r.w - 190, ay + 50), null); Is("the rack moves by its title (" + On(() => (r.x - ax) + ", " + (r.y - ay)) + ")", Till(() => Math.Abs(r.x - ax + 120) < 3 && Math.Abs(r.y - ay - 30) < 3)); ax = On(() => r.x); ay = On(() => r.y);
+        double bx = On(() => p.x), by = On(() => p.y); Tap(At(bx + 60, by + 20)); Is("clicking Settings brings it to the front", Till(() => dlg == p && floats[1] == p)); Pull(At(bx + 60, by + 20), At(bx + 90, by + 60), null); Is("Settings moves too", Till(() => Math.Abs(p.x - bx - 30) < 3 && Math.Abs(p.y - by - 40) < 3));
+        double[] free = On(() => { for (int i = 0; i < songs.Count; i++) for (double x = LX + LWD - 8; x > LX + LWD - 90; x -= 12) { double y = LY + (i + 0.5) * ROW, u = (ox + x * scale) / dp, v = (oy + y * scale) / dp; if (FloatAt(u, v) == null) return new[] { x, y, i }; } return null; });
+        if (free == null) Console.WriteLine("SKIP the windows cover the whole list on this screen"); else { string id = On(() => songs[(int)free[2]].id); Tap(Spot(free[0], free[1])); Is("the list behind them still works", Till(() => dlg == null && floats.Count == 2 && sel.Count == 1 && sel.Contains(id))); Press(53); Is("Esc clears the selection first", Till(() => sel.Count == 0) && On(() => floats.Count) == 2); }
+        Press(53); Is("Esc closes one window", Till(() => floats.Count == 1)); Press(53); Is("and then the other", Till(() => floats.Count == 0)); Press(14, UCMD); Is("the rack opens where it was", Till(() => floats.Count == 1 && Math.Abs(floats[0].x - ax) < 2 && Math.Abs(floats[0].y - ay) < 2)); Press(14, UCMD); Is("Cmd+E closes it", Till(() => floats.Count == 0));
+    }
+    void Seeking() {   // 재생 위치 막대: 가리키기, 누르기, 끌기
+        Is("a song is open", Till(() => D != null && !D.pending && dur > 20)); Func<double, CGPoint> at = q => Spot(On(() => GL + LW * q), On(() => 1054 + LB)); Func<double, bool> near = q => Math.Abs(Cur - q * dur) < 2.5; double was = On(() => Cur);
+        Mac.Mouse(5, at(0.6), 0, 0, 0); Is("pointing at the bar shows the time", Till(() => OnSeek)); Is("without moving", On(() => Math.Abs(Cur - was) < 2.5)); Snap("seek"); Tap(at(0.5)); Is("a click moves to the middle", Till(() => near(0.5))); Thread.Sleep(500);
+        bool held = false; Pull(at(0.5), at(0.2), () => held = On(() => OnSeek && dragging != null)); Is("dragging the handle moves it", held && Till(() => near(0.2))); Mac.Mouse(5, Spot(500, 300), 0, 0, 0); Is("pointing elsewhere hides the time", Till(() => !OnSeek));
+    }
+    void Looks() {   // 새로 그린 테마가 맥에서 그려지고, 그리기가 이어지는지
+        foreach (string name in new[] { "respect", "umbra", "forest", "future" }) { On(() => { Theme(name); return 0; }); Thread.Sleep(1500); long a = On(() => (long)frames); Thread.Sleep(500); long b = On(() => (long)frames); Is(name + " is drawn (" + (b - a) + " pictures in 0.5 s)", b > a + 5); Snap("theme-" + name); }
+        On(() => { Theme("pink"); return 0; }); Thread.Sleep(500);
+    }
+    void Missing() {   // 파일이 사라졌다 돌아오면 MISSING이 저절로 붙었다 없어진다
+        string id = On(() => songs.First(s => s.id != songId).id), path = On(() => lib[id].path); System.IO.File.Move(path, path + ".away"); Is("MISSING appears by itself", Till(() => absent.Contains(id), 9000)); Snap("missing"); System.IO.File.Move(path + ".away", path); Is("and goes away", Till(() => !absent.Contains(id), 9000));
+    }
     void Korean() {   // 두벌식으로 '한글'. 입력기가 뜨지 않는 맥이면 건너뛴 것으로 적고, 입력기가 하는 호출을 대신 넣어 본다
         Console.WriteLine("Korean keyboard: " + On(() => Mac.Select("com.apple.inputmethod.Korean", "com.apple.inputmethod.Korean.2SetKorean"))); Thread.Sleep(2500); bool there = On(() => { Deactivate += (o, e) => away++; return Mac.Source; }).Contains("Korean");
         Press(3, UCMD); Is("Cmd+F with the Korean keyboard", Till(() => Writing));
