@@ -1,6 +1,43 @@
-﻿Toneko for Mac - 시험판 VERSION
+Toneko for Mac VERSION
 
-맥용 Toneko를 처음으로 써 보는 시험판입니다.
+macOS 12 or later, Apple silicon and Intel.  (한국어 설명은 아래에 있습니다.)
+
+
+Opening it for the first time
+
+1. Move Toneko.app to the Applications folder. Open it from there, not from the unzipped folder.
+2. Double-click Toneko. macOS blocks it: press "Done" (do not move it to the Trash).
+3. Open System Settings > Privacy & Security, scroll down, and press "Open Anyway" next to Toneko.
+   It may ask for your Mac password.
+
+This happens once, because the app is not signed by a registered Apple developer.
+If macOS asks for access to your music folders, press "Allow".
+
+
+Using it
+
+- Drop music files or folders on the window, and double-click a track to play it.
+- Cmd+P opens Settings, Cmd+E the effect rack, Cmd+F the search.
+  All shortcuts are listed in Settings > Shortcuts.
+- The effect rack opens VST and VST3 plug-ins, not AU. On Apple silicon, Intel-only plug-ins can't be opened.
+- There is no exclusive mode on the Mac.
+
+
+Good to know
+
+- Your music files are only read, never changed.
+- When a new version is out, Toneko tells you once. It only asks GitHub for the latest version number.
+- If something goes wrong, log.txt and dropouts.txt in this folder help to find out why
+  (Finder: Cmd+Shift+G). They may contain names of your files and folders.
+  ~/Library/Application Support/Toneko
+- To remove Toneko, put Toneko.app and that folder in the Trash.
+
+
+==================================================
+
+
+Toneko for Mac VERSION
+
 macOS 12 이상, 애플 실리콘과 인텔 맥 모두 이 파일 하나로 됩니다.
 
 
@@ -12,48 +49,29 @@ macOS 12 이상, 애플 실리콘과 인텔 맥 모두 이 파일 하나로 됩�
 3. 시스템 설정 > 개인정보 보호 및 보안을 열고, 맨 아래쪽 Toneko 옆의
    "그래도 열기"를 누릅니다. 맥 암호를 물을 수 있습니다.
 
-애플에 돈을 내고 등록한 서명이 아직 없어서 나오는 안내입니다. 처음 한 번만 하면 됩니다.
+애플에 등록한 개발자 서명이 없어서 나오는 안내입니다. 처음 한 번만 하면 됩니다.
 음악 폴더에 접근해도 되는지 물으면 "허용"을 눌러 주세요.
 
 
 쓰는 법
 
-- 음악 파일이나 폴더를 창에 끌어다 놓으면 목록에 들어갑니다.
-- 더블클릭하면 재생합니다. 처음 트는 곡은 분석하느라 잠깐 걸립니다.
-- 설정은 Cmd+P, 검색은 Cmd+F입니다. 단축키 목록은 설정의 Shortcuts에 있습니다.
-- 플러그인은 설정의 DSP에서 이펙트 랙을 켜고 넣습니다. VST3와 VST만 됩니다. AU는 안 됩니다.
+- 음악 파일이나 폴더를 창에 끌어다 놓고, 곡을 더블클릭하면 재생됩니다.
+- 설정은 Cmd+P, 이펙트 랙은 Cmd+E, 검색은 Cmd+F입니다.
+  단축키 목록은 Settings > Shortcuts에 있습니다.
+- 이펙트 랙에는 VST와 VST3 플러그인을 넣을 수 있습니다. AU는 안 됩니다.
   애플 실리콘 맥에서는 인텔 전용 플러그인을 열 수 없습니다.
-
-
-꼭 봐 주셨으면 하는 것
-
- 1. 소리가 스피커나 오디오 인터페이스로 제대로 나는지, 끊기거나 지직거리지 않는지
- 2. 곡을 넘길 때, 멈췄다 다시 틀 때, 중간으로 건너뛸 때 이상하지 않은지
- 3. Finder에서 파일과 폴더를 끌어다 놓는 것이 되는지
- 4. 키보드의 재생/일시정지, 다음 곡 키가 듣는지
- 5. 재생 중에 헤드폰이나 인터페이스를 뽑았다 꽂으면 어떻게 되는지
- 6. 글자가 깨지거나 겹치거나 잘린 곳이 있는지 (테마도 바꿔 봐 주세요)
- 7. 가지고 있는 플러그인이 랙에서 열리고, 창이 보이고, 소리에 적용되는지
-    Waves, FabFilter 등을 써 봤으면 이름을 알려 주세요.
- 8. 플러그인 값을 바꾸고 Toneko를 껐다 켰을 때 그 값이 남아 있는지
-
-
-알려 주실 때
-
-- 맥 기종과 macOS 버전 (왼쪽 위 사과 메뉴 > 이 Mac에 관하여)
-- 무엇을 했을 때 어떻게 됐는지. 화면을 찍어 주시면 더 좋습니다.
-- 문제가 생겼으면 Toneko를 다시 켜기 전에 아래 폴더의 log.txt와 dropouts.txt를 함께 보내 주세요.
-  Finder에서 Cmd+Shift+G를 누르고 붙여 넣으면 열립니다.
-  ~/Library/Application Support/Toneko
-  곡 파일 이름과 폴더 이름이 들어 있을 수 있으니 보내기 전에 한번 보세요.
+- 다른 앱의 소리를 막고 혼자 쓰는 독점 모드는 맥에 없습니다.
 
 
 알아 두실 것
 
-- 다른 앱의 소리를 막고 혼자 쓰는 독점 모드는 아직 없습니다.
 - 음악 파일은 읽기만 하고 고치지 않습니다.
-- 새 버전 알림이 뜨면 Windows용이니 받지 않아도 됩니다. 인터넷은 이 확인에만 씁니다.
+- 새 버전이 나오면 화면에 한 번 알려 줍니다. GitHub에 마지막 버전 번호만 물어봅니다.
+- 문제가 생기면 아래 폴더의 log.txt와 dropouts.txt로 원인을 찾을 수 있습니다.
+  (Finder에서 Cmd+Shift+G) 곡 파일 이름과 폴더 이름이 들어 있을 수 있습니다.
+  ~/Library/Application Support/Toneko
 - 지우려면 Toneko.app과 위의 Toneko 폴더를 휴지통에 넣으면 됩니다.
-- Toneko는 GPL-3.0입니다. 소스 코드가 필요하면 말씀해 주세요. 보내 드립니다.
 
+
+Toneko is licensed under GPL-3.0. Source: https://github.com/szszszszsen/toneko
 made by senjou
